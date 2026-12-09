@@ -838,6 +838,10 @@
         const token = document.querySelector('meta[name="csrf-token"]').content;
         const CANAL_SUCURSAL = @json($canalSucursal);
         const MUEVE_STOCK = CANAL_SUCURSAL === 'normal';
+                // Azur busca tipos (subcategorías); Guana sigue buscando productos
+        if (MUEVE_STOCK) {
+            document.getElementById('buscar-producto').placeholder = 'Buscar tipo (ej. jeans, camisetas)...';
+        }
         const MOTIVOS_LABEL = {
             nota_credito: 'Nota de crédito',
             baja_rotacion: 'Baja rotación',
