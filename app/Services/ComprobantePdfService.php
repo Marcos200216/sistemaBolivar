@@ -103,6 +103,7 @@ class ComprobantePdfService
             'nombreCanal' => $nombreCanal,
             'logo' => $logo,
             'cuentas' => $this->cuentasAlEmitir($operacion, $cliente),
+                        'vencidas' => app(AtrasoFacturasService::class)->vencidas($operacion, $cliente, $canal),
             'destinos' => $this->destinosAbono($operacion),
             'facturaAnulada' => $facturaAnulada,
                         'traspaso' => $this->infoTraspaso($operacion),
@@ -184,12 +185,7 @@ class ComprobantePdfService
 
             // Días de atraso al momento de esta visita: desde la fecha de la factura.
             // Solo si todavía debe y lleva 30 días o más.
-            $referencia = $operacion->fecha ?? $operacion->created_at;
-            $atraso = null;
-                        if ($f->operacion_id !== null && $despues > 0 && $fecha && $referencia) {
-                $dias = (int) $fecha->copy()->startOfDay()->diffInDays($referencia->copy()->startOfDay());
-                $atraso = $dias >= 30 ? $dias : null;
-            }
+          
 
             $notaCreada = $f->operacion?->tipo === 'traspaso' ? 'traspaso de cuenta' : 'compra de esta visita';
             $filas[] = [
@@ -200,7 +196,6 @@ class ComprobantePdfService
                 'mov' => $m($despues - $antes),
                                 'despues' => $m($despues),
                 'resaltar' => $abonadoEsta > 0 || $descEsta > 0,
-                'atraso' => $atraso,
             ];
         }
 

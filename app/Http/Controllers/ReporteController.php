@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Schema;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Models\Devolucion;
 use App\Models\User;
-use App\Services\AtrasadosService;
+use App\Services\AtrasoFacturasService;
 use Illuminate\Pagination\LengthAwarePaginator;
 use App\Models\Ruta;
 use App\Models\RutaCliente;
@@ -48,7 +48,7 @@ class ReporteController extends Controller
         ['key' => 'cliente', 'label' => 'Cliente', 'tipo' => 'text'],
         ['key' => 'telefono', 'label' => 'Teléfono', 'tipo' => 'text'],
         ['key' => 'saldo', 'label' => 'Saldo', 'tipo' => 'money'],
-        ['key' => 'dias', 'label' => 'Días sin abonar', 'tipo' => 'num'],
+        ['key' => 'dias', 'label' => 'Días de atraso', 'tipo' => 'num'],
     ];
 
     // ------------------------------------------------------------------
@@ -879,21 +879,8 @@ class ReporteController extends Controller
         $this->porSucursal($q, $ctx['sel'], "$c.sucursal_id");
         $clientes = $q->get();
 
-        // El servicio consulta Factura con Global Scope (sucursal en sesión): se calcula por
-        // sucursal, y la sesión original se restaura siempre al terminar.
-        $servicio = app(AtrasadosService::class);
-        $sesionOriginal = session('sucursal_id');
-        $referencias = collect();
-        try {
-            foreach ($clientes->groupBy('sucursal_id') as $sucursalId => $grupo) {
-                session(['sucursal_id' => $sucursalId]);
-                foreach ($servicio->referencias($grupo->values()) as $clienteId => $fecha) {
-                    $referencias[$clienteId] = $fecha;
-                }
-            }
-        } finally {
-            session(['sucursal_id' => $sesionOriginal]);
-        }
+                // La regla vive en AtrasoFacturasService (por factura nueva vencida, no depende de la sesión)
+        $referencias = app(AtrasoFacturasService::class)->referencias($clientes);
 
         $hoy = now();
         $filas = $clientes

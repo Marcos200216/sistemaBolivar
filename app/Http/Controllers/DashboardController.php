@@ -5,11 +5,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Cliente;
 use App\Models\Operacion;
-use App\Services\AtrasadosService;
+use App\Services\AtrasoFacturasService;
 
 class DashboardController extends Controller
 {
-    public function index(AtrasadosService $atrasadosService)
+public function index(AtrasoFacturasService $atrasadosService)
     {
         // Cliente y Operacion ya vienen filtrados por la sucursal activa (Global Scope)
         $totalClientes = Cliente::count();

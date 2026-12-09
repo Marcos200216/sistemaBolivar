@@ -138,6 +138,15 @@
         border-radius: 8px; font-size: 10.5px; line-height: 1.55; color: #8A5A00;
     }
 
+        .aviso-atraso {
+        margin-top: 18px; padding: 12px 14px; background: #FDECEC; border: 1px solid #F3A3A3;
+        border-radius: 10px; color: #A30000;
+    }
+    .aviso-atraso .titulo { margin-bottom: 6px; font-size: 13px; font-weight: bold; letter-spacing: .4px; text-transform: uppercase; }
+    .aviso-atraso table.tabla { margin-bottom: 0; }
+    .aviso-atraso .tabla th { background: #FBDADA; border-bottom-color: #F3A3A3; color: #A30000; }
+    .aviso-atraso .tabla td { border-bottom-color: #F6C6C6; color: #7A0000; }
+
     /* ---------- Pie ---------- */
     .pie { margin-top: 28px; padding-top: 12px; border-top: 1px solid #E3E1DB; text-align: center; font-size: 10.5px; color: #6D7480; }
     .pie .gracias { margin-bottom: 2px; font-size: 12px; font-weight: bold; color: #0A2E6E; }
@@ -416,6 +425,33 @@
         </tr>
     </table>
 
+        {{-- ===== Aviso de atraso (por factura vencida) ===== --}}
+    @if (!empty($vencidas))
+        <div class="aviso-atraso">
+            <div class="titulo">⚠ Cuenta en atraso</div>
+            <table class="tabla">
+                <thead>
+                    <tr>
+                        <th>Factura</th>
+                        <th>Vencía</th>
+                        <th class="monto">Días de atraso</th>
+                        <th class="monto">Pendiente</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($vencidas as $v)
+                        <tr>
+                            <td>#{{ $v['numero'] ?? '—' }}</td>
+                            <td>{{ $v['vence'] }} <span class="tenue">(plazo {{ $v['plazo'] }} días)</span></td>
+                            <td class="monto"><strong>{{ $v['dias'] }} {{ $v['dias'] === 1 ? 'día' : 'días' }}</strong></td>
+                            <td class="monto">₡{{ number_format($v['pendiente'], 2) }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    @endif
+
     {{-- ===== Estado de la cuenta ===== --}}
     @if (!empty($cuentas['filas']))
         <div class="seccion">Estado de la cuenta</div>
@@ -426,7 +462,7 @@
                     <th class="monto">Debía antes</th>
                     <th class="monto">Movimiento</th>
                                        <th class="monto">Debe ahora</th>
-                    @if ($paraPdf)<th class="monto">Días de atraso</th>@endif
+                 
                 </tr>
             </thead>
             <tbody>
@@ -440,7 +476,7 @@
                         <td class="monto">{{ $dinero($fila['antes']) }}</td>
                         <td class="monto">{{ $movimiento($fila['mov']) }}</td>
                                                <td class="monto">{{ $dinero($fila['despues']) }}</td>
-                        @if ($paraPdf)<td class="monto">{{ !empty($fila['atraso']) ? $fila['atraso'] . ' días' : '—' }}</td>@endif
+                       
                     </tr>
                 @endforeach
             </tbody>
@@ -453,7 +489,7 @@
                         {{ $dinero($cuentas['totales']['despues']) }}
                                              @if ($cuentas['totales']['despues'] < 0) <span class="tenue">(a favor)</span> @endif
                     </td>
-                    @if ($paraPdf)<td class="monto"></td>@endif
+                 
                 </tr>
             </tfoot>
         </table>

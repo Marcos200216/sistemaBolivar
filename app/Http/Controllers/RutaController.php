@@ -17,7 +17,7 @@ use Illuminate\Http\Request;
 use App\Exceptions\OperacionException;
 use App\Services\OperacionService;
 use App\Services\RutaSaldoService;
-use App\Services\AtrasadosService;
+use App\Services\AtrasoFacturasService;
 
 class RutaController extends Controller
 {
@@ -334,7 +334,7 @@ class RutaController extends Controller
         }
 
         $clientes = $coleccion->pluck('cliente')->filter()->unique('id')->values();
-        $atrasados = app(AtrasadosService::class)->referencias($clientes);
+        $atrasados = app(AtrasoFacturasService::class)->referencias($clientes);
 
         foreach ($coleccion as $rc) {
             $rc->atrasado = $atrasados->has($rc->cliente_id);
