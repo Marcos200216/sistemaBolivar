@@ -80,6 +80,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/facturacion/clientes', [FacturacionController::class, 'buscarClientes'])->name('facturacion.clientes');
         Route::get('/facturacion/clientes/{cliente}/cuentas', [FacturacionController::class, 'cuentas'])->name('facturacion.cuentas');
         Route::get('/facturacion/productos', [FacturacionController::class, 'buscarProductos'])->name('facturacion.productos');
+        Route::get('/facturacion/tipos', [FacturacionController::class, 'buscarTipos'])->name('facturacion.tipos');
         Route::get('/facturacion/productos/{producto}', [FacturacionController::class, 'producto'])->name('facturacion.producto');
         Route::get('/facturacion/subcategorias', [FacturacionController::class, 'subcategorias'])->name('facturacion.subcategorias');
         Route::post('/facturacion', [FacturacionController::class, 'guardar'])->name('facturacion.guardar');
@@ -109,6 +110,7 @@ Route::middleware('auth')->group(function () {
         Route::delete('/apartados/{apartado}', [ApartadoController::class, 'destroy'])->name('apartados.destroy');
 
         Route::get('/inventario', [InventarioController::class, 'index'])->name('inventario.index');
+        Route::get('/inventario/tipos', [InventarioController::class, 'tipos'])->name('inventario.tipos');
         Route::put('/inventario/productos/{producto}', [InventarioController::class, 'update'])->name('inventario.productos.update');
         Route::put('/inventario/productos/{producto}/activo', [InventarioController::class, 'alternarActivo'])->name('inventario.productos.activo');
         Route::delete('/inventario/productos/{producto}', [InventarioController::class, 'destroy'])->name('inventario.productos.destroy');

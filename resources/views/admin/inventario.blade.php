@@ -234,22 +234,46 @@
 @endpush
 
 @section('contenido')
-
+@php
+    $esAzur = (\App\Models\Sucursal::find(session('sucursal_id'))->canal ?? 'normal') === 'normal';
+@endphp
 <div class="barra-inventario" id="tope-inventario">
     <h1>Inventario</h1>
 </div>
-
-<div class="resumen-canal" id="resumen-canal"></div>
-
+<div class="resumen-canal" id="resumen-canal" style="min-height:22px;"></div>
+{{-- Interruptor de vista (solo Azur): por tipo o por artículo. Se muestra desde el JS. --}}
+<div id="selector-vista" style="display:{{ $esAzur ? 'flex' : 'none' }}; gap:8px; margin-bottom:12px;">
+    <button type="button" id="btn-vista-tipos" class="btn btn-primario" onclick="cambiarVista('tipos')">Por tipo</button>
+    <button type="button" id="btn-vista-articulos" class="btn btn-secundario" onclick="cambiarVista('articulos')">Por artículo</button>
+</div>
 <div class="barra-filtros">
-    <input type="text" id="buscador" placeholder="Buscar por nombre o código...">
-    <select id="filtro-subcategoria">
+   <input type="text" id="buscador" placeholder="{{ $esAzur ? 'Buscar tipo (ej. jeans, camisetas)...' : 'Buscar por nombre o código...' }}">
+<select id="filtro-subcategoria" style="{{ $esAzur ? 'display:none;' : '' }}">
         <option value="">Todas las subcategorías</option>
     </select>
 </div>
 
+{{-- Vista por tipo (Azur): un renglón por subcategoría con su stock total --}}
+<div id="vista-tipos" style="display:{{ $esAzur ? 'block' : 'none' }};">
+    <div class="tabla-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>Categoría</th>
+                    <th>Tipo</th>
+                    <th>Artículos</th>
+                    <th>Stock</th>
+                </tr>
+            </thead>
+            <tbody id="cuerpo-tabla-tipos">
+                <tr><td colspan="4" class="estado-vacio">Cargando...</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
 {{-- Tabla: visible en tablet/desktop — mismo patrón que Clientes --}}
-<div class="tabla-scroll solo-desktop" id="tope-tabla-inventario">
+<div class="tabla-scroll solo-desktop" id="tope-tabla-inventario" style="{{ $esAzur ? 'display:none;' : '' }}">
     <table>
         <thead>
             <tr>
@@ -269,7 +293,7 @@
 </div>
 
 {{-- Tarjetas: visibles solo en móvil --}}
-<div class="lista-productos-movil solo-movil" id="lista-productos-movil">
+<div class="lista-productos-movil solo-movil" id="lista-productos-movil" style="{{ $esAzur ? 'display:none;' : '' }}">
     <div class="estado-vacio">Cargando...</div>
 </div>
 
@@ -329,7 +353,7 @@
     let productoEditando = null;
     let sinStock = false; // true en Guana (stock infinito)
     let timeoutBusqueda = null;
-
+    let vistaActual = null; // 'tipos' (Azur, por defecto) o 'articulos'; null hasta la primera carga
     const iconoLapiz =
         `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
 
@@ -357,7 +381,7 @@
 
     /* ==================== CARGA / FILTROS ==================== */
 
-    async function cargarInventario(pagina = 1, irAlTope = false) {
+      async function cargarInventario(pagina = 1, irAlTope = false) {
         paginaActual = pagina;
         const busqueda = document.getElementById('buscador').value.trim();
         const subcategoriaId = document.getElementById('filtro-subcategoria').value;
@@ -375,12 +399,94 @@
         sinStock = datos.canal !== 'normal';
         document.getElementById('th-stock').style.display = sinStock ? 'none' : '';
 
+        // Primera carga: Azur arranca "Por tipo"; Guana siempre "Por artículo"
+        if (vistaActual === null) {
+            vistaActual = sinStock ? 'articulos' : 'tipos';
+            document.getElementById('selector-vista').style.display = sinStock ? 'none' : 'flex';
+            aplicarVista();
+        }
+
         pintarResumenCanal(datos.categorias);
         pintarFiltroSubcategorias(datos.categorias, subcategoriaId);
+
+        if (vistaActual === 'tipos') {
+            await cargarTipos();
+            return;
+        }
+
         pintarTabla(datos.productos.data);
         pintarTarjetasMovil(datos.productos.data);
         pintarPaginacion(datos.productos);
         if (irAlTope) irArribaInventario();
+    }
+
+        /* ==================== VISTA POR TIPO (Azur) ==================== */
+
+    function aplicarVista() {
+        const tipos = vistaActual === 'tipos';
+        document.getElementById('vista-tipos').style.display = tipos ? 'block' : 'none';
+        document.getElementById('tope-tabla-inventario').style.display = tipos ? 'none' : '';
+        document.getElementById('lista-productos-movil').style.display = tipos ? 'none' : '';
+        document.getElementById('filtro-subcategoria').style.display = tipos ? 'none' : '';
+        if (tipos) document.getElementById('paginacion').style.display = 'none';
+        document.getElementById('buscador').placeholder = tipos
+            ? 'Buscar tipo (ej. jeans, camisetas)...'
+            : 'Buscar por nombre o código...';
+        document.getElementById('btn-vista-tipos').className = 'btn ' + (tipos ? 'btn-primario' : 'btn-secundario');
+        document.getElementById('btn-vista-articulos').className = 'btn ' + (tipos ? 'btn-secundario' : 'btn-primario');
+    }
+
+    function cambiarVista(vista) {
+        if (vistaActual === vista) return;
+        vistaActual = vista;
+        aplicarVista();
+        cargarInventario(1);
+    }
+
+    async function cargarTipos() {
+        const busqueda = document.getElementById('buscador').value.trim();
+        const params = new URLSearchParams();
+        if (busqueda) params.set('busqueda', busqueda);
+
+        const resp = await fetch(`{{ route('inventario.tipos') }}?${params.toString()}`, {
+            headers: { 'Accept': 'application/json' }
+        });
+        const datos = await resp.json();
+        const cuerpo = document.getElementById('cuerpo-tabla-tipos');
+
+        if (!datos.tipos.length) {
+            cuerpo.innerHTML = `<tr><td colspan="4" class="estado-vacio">No se encontraron tipos con ese filtro.</td></tr>`;
+            return;
+        }
+
+        let catAnterior = null;
+        let html = datos.tipos.map(t => {
+            const celdaCat = t.categoria_id === catAnterior ? '' : `<strong>${t.categoria}</strong>`;
+            catAnterior = t.categoria_id;
+            return `
+                <tr style="cursor:pointer;" onclick="verArticulosDeTipo(${t.id})" title="Ver los artículos de este tipo">
+                    <td>${celdaCat}</td>
+                    <td>${t.subcategoria}</td>
+                    <td>${t.articulos}</td>
+                    <td>${badgeStock(t.stock)}</td>
+                </tr>`;
+        }).join('');
+
+        html += `
+            <tr>
+                <td colspan="3" style="text-align:right;"><strong>Total</strong></td>
+                <td><strong>${datos.stock_total} und.</strong></td>
+            </tr>`;
+        cuerpo.innerHTML = html;
+    }
+
+    // Al tocar un tipo, se pasa a "Por artículo" filtrado por ese tipo
+    function verArticulosDeTipo(subcategoriaId) {
+        vistaActual = 'articulos';
+        aplicarVista();
+        document.getElementById('filtro-subcategoria').value = subcategoriaId;
+        document.getElementById('buscador').value = '';
+        cargarInventario(1);
     }
 
     function pintarResumenCanal(categorias) {

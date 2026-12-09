@@ -39,6 +39,53 @@ class InventarioController extends Controller
         return view('admin.inventario');
     }
 
+    /**
+     * Inventario agrupado por tipo (subcategoría): un renglón por tipo con la suma de stock
+     * de todos sus artículos activos. Pensado para Azur; en Guana el stock no se mueve.
+     */
+    public function tipos(Request $request)
+    {
+        $canal = $this->canalActual();
+        $busqueda = trim((string) $request->query('busqueda', ''));
+
+        $query = \Illuminate\Support\Facades\DB::connection('catalogo')->table('subcategorias as s')
+            ->join('categorias as c', 'c.id', '=', 's.categoria_id')
+            ->leftJoin('productos as p', function ($j) {
+                $j->on('p.subcategoria_id', '=', 's.id')->where('p.activo', 1);
+            })
+            ->leftJoin('producto_variantes as v', 'v.producto_id', '=', 'p.id')
+            ->where('c.canal', $canal)
+            ->where('c.activo', 1);
+
+        foreach (preg_split('/\s+/', $busqueda, -1, PREG_SPLIT_NO_EMPTY) as $palabra) {
+            $query->where(function ($w) use ($palabra) {
+                $w->where('s.nombre', 'like', "%{$palabra}%")
+                    ->orWhere('c.nombre', 'like', "%{$palabra}%");
+            });
+        }
+
+        $tipos = $query
+            ->groupBy('s.id', 's.nombre', 'c.id', 'c.nombre', 'c.orden')
+            ->selectRaw('s.id as id, s.nombre as subcategoria, c.id as categoria_id, c.nombre as categoria, count(distinct p.id) as articulos, coalesce(sum(v.stock), 0) as stock')
+            ->orderBy('c.orden')
+            ->orderBy('s.nombre')
+            ->get()
+            ->map(fn($t) => [
+                'id' => (int) $t->id,
+                'subcategoria' => $t->subcategoria,
+                'categoria_id' => (int) $t->categoria_id,
+                'categoria' => $t->categoria,
+                'articulos' => (int) $t->articulos,
+                'stock' => (int) $t->stock,
+            ]);
+
+        return response()->json([
+            'canal' => $canal,
+            'tipos' => $tipos,
+            'stock_total' => $tipos->sum('stock'),
+        ]);
+    }
+
     public function update(Request $request, Producto $producto)
 {
     $data = $request->validate([

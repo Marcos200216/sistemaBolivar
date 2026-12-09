@@ -1161,7 +1161,7 @@
         // subcategoría y talla (esta última solo aparece cuando el producto es de
         // Azur, porque solo esos tienen variante con talla).
 
-        let temporizadorProducto = null;
+                let temporizadorProducto = null;
         $('buscar-producto').addEventListener('input', (e) => {
             clearTimeout(temporizadorProducto);
             const q = e.target.value.trim();
@@ -1170,16 +1170,28 @@
                 return;
             }
             temporizadorProducto = setTimeout(async () => {
-                const r = await fetch(
-                    `{{ route('facturacion.productos') }}?buscar=${encodeURIComponent(q)}`, {
-                        headers: {
-                            Accept: 'application/json'
-                        }
-                    });
+                // Azur (mueve stock): se buscan tipos. Guana: productos como siempre.
+                const ruta = MUEVE_STOCK
+                    ? `{{ route('facturacion.tipos') }}`
+                    : `{{ route('facturacion.productos') }}`;
+                const r = await fetch(`${ruta}?buscar=${encodeURIComponent(q)}`, {
+                    headers: {
+                        Accept: 'application/json'
+                    }
+                });
                 const lista = await r.json();
+
+                if (MUEVE_STOCK) {
+                    $('sug-producto').innerHTML = lista.map(t => `
+                <div class="sugerencia-item" onclick='elegirTipo(${JSON.stringify(t).replace(/'/g, "&#39;")})'>
+                    <div class="sug-nombre">${t.subcategoria} · ${t.categoria}</div>
+                    <div class="sec" style="opacity:.75;">${t.stock > 0 ? t.stock + ' disponibles' : 'Sin stock'}</div>
+                </div>`).join('') || '<div class="sugerencia-item sec">Sin resultados</div>';
+                    $('sug-producto').classList.add('abierto');
+                    return;
+                }
+
                 $('sug-producto').innerHTML = lista.map(p => {
-                    // Categoría - Subcategoría / Talla: X (talla solo si el producto
-                    // tiene variante con talla, o sea, en Azur)
                     const catSub = [p.categoria, p.subcategoria].filter(Boolean).join(' - ') ||
                         'Sin categoría';
                     const talla = p.variantes[0]?.talla ? ` / Talla: ${p.variantes[0].talla}` :
@@ -1196,13 +1208,25 @@
             }, 300);
         });
 
+        // Azur: un tipo (subcategoría) se trata como un "producto" sin variante, con el stock total del tipo
+        function elegirTipo(t) {
+            elegirProducto({
+                esTipo: true,
+                id: t.id,
+                nombre: `${t.subcategoria} (${t.categoria})`,
+                precio: null,
+                stock: t.stock,
+                variantes: [],
+            });
+        }
+
         function elegirProducto(p) {
             productoElegido = p;
             $('buscar-producto').value = '';
             $('sug-producto').classList.remove('abierto');
             $('pe-nombre').textContent = p.nombre;
-            const variante = p.variantes[0] ?? null;
-            const stock = variante ? variante.stock : null;
+                        const variante = p.esTipo ? null : (p.variantes[0] ?? null);
+            const stock = p.esTipo ? p.stock : (variante ? variante.stock : null);
 
             if (MUEVE_STOCK) {
                 $('pe-stock').style.display = 'inline-flex';
@@ -1221,7 +1245,7 @@
             $('producto-elegido').style.display = 'block';
         }
 
-        function agregarLineaVenta() {
+               function agregarLineaVenta() {
             if (!productoElegido) return;
             const cantidad = parseInt($('pe-cantidad').value || '0', 10);
             if (cantidad < 1) {
@@ -1229,15 +1253,23 @@
                 return;
             }
 
-            const variante = productoElegido.variantes[0] ?? null;
+            const esTipo = !!productoElegido.esTipo;
+            const variante = esTipo ? null : (productoElegido.variantes[0] ?? null);
             if (MUEVE_STOCK) {
-                if (!variante) {
-                    Swal.fire('Sin variante', 'Este producto no tiene variante configurada en el catálogo.', 'error');
-                    return;
-                }
-                if (cantidad > variante.stock) {
-                    Swal.fire('Stock insuficiente', `Hay ${variante.stock} unidades disponibles.`, 'error');
-                    return;
+                if (esTipo) {
+                    if (cantidad > productoElegido.stock) {
+                        Swal.fire('Stock insuficiente', `Hay ${productoElegido.stock} unidades disponibles.`, 'error');
+                        return;
+                    }
+                } else {
+                    if (!variante) {
+                        Swal.fire('Sin variante', 'Este producto no tiene variante configurada en el catálogo.', 'error');
+                        return;
+                    }
+                    if (cantidad > variante.stock) {
+                        Swal.fire('Stock insuficiente', `Hay ${variante.stock} unidades disponibles.`, 'error');
+                        return;
+                    }
                 }
             }
 
@@ -1245,8 +1277,7 @@
             if (precio === null) {
                 precio = parseFloat($('pe-precio').value || '0');
                 if (precio <= 0) {
-                    Swal.fire('Precio requerido', 'Este producto no tiene precio. Escribilo para poder agregarlo.',
-                        'error');
+                    Swal.fire('Precio requerido', 'Escribí el precio para poder agregarlo.', 'error');
                     return;
                 }
             }
@@ -1255,8 +1286,9 @@
             const descuentoValor = parseFloat($('pe-descuento-valor').value || '0');
 
             lineasVentaTmp.push({
-                producto_id: productoElegido.id,
+                producto_id: esTipo ? null : productoElegido.id,
                 producto_variante_id: variante ? variante.id : null,
+                subcategoria_id: esTipo ? productoElegido.id : null,
                 nombre: productoElegido.nombre,
                 cantidad,
                 precio_unit: precio,
@@ -1267,10 +1299,7 @@
             productoElegido = null;
             $('producto-elegido').style.display = 'none';
             pintarLineasVenta();
-            productoElegido = null;
-            $('producto-elegido').style.display = 'none';
-            pintarLineasVenta();
-            avanzarColaApartado(); // ← esta línea nueva al final
+            avanzarColaApartado();
         }
 
 
@@ -1464,6 +1493,7 @@
                         const nuevasLineas = lineasVentaTmp.map(l => ({
                 producto_id: l.producto_id,
                 producto_variante_id: l.producto_variante_id,
+                subcategoria_id: l.subcategoria_id ?? null,
                 cantidad: l.cantidad,
                 precio_unit: l.precio_unit,
                 descuento_tipo: l.descuento_tipo,

@@ -205,6 +205,48 @@ class FacturacionController extends Controller
         ]));
     }
 
+        /**
+     * Buscador de tipos (subcategorías) para Azur: devuelve cada tipo con su stock total.
+     * Busca por palabras en el nombre del tipo o de la categoría ("jeans mujer").
+     */
+    public function buscarTipos(Request $request)
+    {
+        $sucursal = Sucursal::find(session('sucursal_id'));
+        $canal = $sucursal->canal ?? 'normal';
+        $q = trim((string) $request->query('buscar', ''));
+
+        $query = \Illuminate\Support\Facades\DB::connection('catalogo')->table('subcategorias as s')
+            ->join('categorias as c', 'c.id', '=', 's.categoria_id')
+            ->leftJoin('productos as p', function ($j) {
+                $j->on('p.subcategoria_id', '=', 's.id')->where('p.activo', 1);
+            })
+            ->leftJoin('producto_variantes as v', 'v.producto_id', '=', 'p.id')
+            ->where('c.canal', $canal)
+            ->where('c.activo', 1);
+
+        foreach (preg_split('/\s+/', $q, -1, PREG_SPLIT_NO_EMPTY) as $palabra) {
+            $query->where(function ($w) use ($palabra) {
+                $w->where('s.nombre', 'like', "%{$palabra}%")
+                    ->orWhere('c.nombre', 'like', "%{$palabra}%");
+            });
+        }
+
+        $tipos = $query
+            ->groupBy('s.id', 's.nombre', 'c.nombre')
+            ->selectRaw('s.id as id, s.nombre as subcategoria, c.nombre as categoria, coalesce(sum(v.stock), 0) as stock')
+            ->orderBy('c.nombre')
+            ->orderBy('s.nombre')
+            ->limit(50)
+            ->get();
+
+        return response()->json($tipos->map(fn($t) => [
+            'id' => (int) $t->id,
+            'subcategoria' => $t->subcategoria,
+            'categoria' => $t->categoria,
+            'stock' => (int) $t->stock,
+        ]));
+    }
+
     /** Un solo producto por id, mismo formato que buscarProductos(). Usado para prellenar desde Apartados. */
     public function producto(Producto $producto)
     {

@@ -773,6 +773,14 @@ if ($descuento) {
                 $desc += $descLibre;
                 continue;
             }
+                        // Línea por tipo (solo Azur): el admin elige una subcategoría y el stock sale de sus artículos con más stock
+            if ($mueveStock && !empty($li['subcategoria_id'])) {
+                [$lineaTipo, $brutoTipo, $descTipo] = $this->lineaPorTipo($li, $sucursal);
+                $lineas[] = $lineaTipo;
+                $bruto += $brutoTipo;
+                $desc += $descTipo;
+                continue;
+            }
             $producto = Producto::with('subcategoria.categoria')->find($li['producto_id'] ?? null);
             if (!$producto || !$producto->activo) {
                 throw new OperacionException('Un producto de la venta ya no está disponible.');
@@ -1133,6 +1141,84 @@ private function registrarDescuento(Operacion $op, Cliente $cliente, Sucursal $s
     // Utilidades
     // ------------------------------------------------------------------
 
+
+        /** Línea por tipo (subcategoría) en Azur: precio escrito por el admin; el stock se descuenta de las variantes con más stock del tipo. */
+    private function lineaPorTipo(array $li, Sucursal $sucursal): array
+    {
+        $subId = (int) $li['subcategoria_id'];
+
+        $tipo = DB::connection('catalogo')->table('subcategorias as s')
+            ->join('categorias as c', 'c.id', '=', 's.categoria_id')
+            ->where('s.id', $subId)
+            ->first(['s.nombre as sub', 'c.nombre as cat', 'c.canal']);
+        if (!$tipo || $tipo->canal !== $sucursal->canal) {
+            throw new OperacionException('Un tipo de la venta no pertenece al catálogo de esta sucursal.');
+        }
+        $nombre = $tipo->sub . ' (' . $tipo->cat . ')';
+
+        $cant = (float) ($li['cantidad'] ?? 0);
+        if ($cant < 1 || floor($cant) != $cant) {
+            throw new OperacionException("La cantidad de «{$nombre}» debe ser un entero mayor a 0.");
+        }
+        $cant = (int) $cant;
+
+        $precio = $this->c($li['precio_unit'] ?? 0);
+        if ($precio <= 0) {
+            throw new OperacionException("Escribí el precio de «{$nombre}».");
+        }
+
+        // Variantes del tipo con stock, de mayor a menor
+        $variantes = DB::connection('catalogo')->table('producto_variantes as v')
+            ->join('productos as p', 'p.id', '=', 'v.producto_id')
+            ->where('p.subcategoria_id', $subId)
+            ->where('p.activo', 1)
+            ->where('v.stock', '>', 0)
+            ->orderByDesc('v.stock')
+            ->get(['v.id as variante_id', 'v.producto_id', 'v.stock']);
+
+        $faltan = $cant;
+        foreach ($variantes as $v) {
+            if ($faltan <= 0) {
+                break;
+            }
+            $toma = min((int) $v->stock, $faltan);
+            $this->stockPendiente[] = [(int) $v->variante_id, -$toma, $nombre];
+            $faltan -= $toma;
+        }
+        if ($faltan > 0) {
+            $hay = (int) $variantes->sum('stock');
+            throw new OperacionException("Stock insuficiente de «{$nombre}»: hay {$hay} y se piden {$cant}.");
+        }
+        $principal = $variantes->first();
+
+        // Descuento por línea: en colones o en porcentaje; se guarda siempre en colones
+        $brutoLinea = $precio * $cant;
+        $tipoDesc = $li['descuento_tipo'] ?? 'monto';
+        $valorDesc = (float) ($li['descuento'] ?? 0);
+        if ($valorDesc < 0) {
+            throw new OperacionException("El descuento de «{$nombre}» no puede ser negativo.");
+        }
+        if ($tipoDesc === 'porcentaje') {
+            if ($valorDesc > 100) {
+                throw new OperacionException("El descuento de «{$nombre}» no puede ser mayor a 100%.");
+            }
+            $dLinea = (int) round($brutoLinea * $valorDesc / 100);
+        } else {
+            $dLinea = $this->c($valorDesc);
+        }
+        if ($dLinea > $brutoLinea) {
+            throw new OperacionException("El descuento de «{$nombre}» no puede ser mayor al valor de la línea.");
+        }
+
+        return [[
+            'producto_id' => (int) $principal->producto_id,
+            'producto_variante_id' => (int) $principal->variante_id,
+            'descripcion' => mb_substr($nombre, 0, 255),
+            'precio' => $precio,
+            'cantidad' => $cant,
+            'descuento' => $dLinea,
+        ], $brutoLinea, $dLinea];
+    }
 
     /** @return array{0: array, 1: int, 2: int} [línea, bruto, descuento] en céntimos */
     private function lineaLibre(array $li): array
