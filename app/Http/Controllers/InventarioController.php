@@ -86,6 +86,68 @@ class InventarioController extends Controller
         ]);
     }
 
+        /**
+     * Suma cantidad a un tipo (subcategoría), solo en Azur.
+     * La cantidad se agrega a la variante del tipo con MÁS stock,
+     * igual que las ventas descuentan de esa misma variante.
+     */
+    public function sumarPorTipo(Request $request, int $subcategoria)
+    {
+        if ($this->canalActual() !== 'normal') {
+            return response()->json(['message' => 'Esta sucursal no maneja stock.'], 422);
+        }
+
+        $data = $request->validate([
+            'cantidad' => 'required|integer|min:1|max:100000',
+        ]);
+
+        $db = \Illuminate\Support\Facades\DB::connection('catalogo');
+
+        // El tipo tiene que existir y ser del canal de esta sucursal
+        $existe = $db->table('subcategorias as s')
+            ->join('categorias as c', 'c.id', '=', 's.categoria_id')
+            ->where('s.id', $subcategoria)
+            ->where('c.canal', $this->canalActual())
+            ->exists();
+
+        if (!$existe) {
+            return response()->json(['message' => 'Tipo no encontrado.'], 404);
+        }
+
+        $stockTipo = $db->transaction(function () use ($db, $subcategoria, $data) {
+            $variante = $db->table('producto_variantes as v')
+                ->join('productos as p', 'p.id', '=', 'v.producto_id')
+                ->where('p.subcategoria_id', $subcategoria)
+                ->where('p.activo', 1)
+                ->orderByDesc('v.stock')
+                ->select('v.id')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$variante) {
+                return null;
+            }
+
+            $db->table('producto_variantes')
+                ->where('id', $variante->id)
+                ->increment('stock', $data['cantidad']);
+
+            return (int) $db->table('producto_variantes as v')
+                ->join('productos as p', 'p.id', '=', 'v.producto_id')
+                ->where('p.subcategoria_id', $subcategoria)
+                ->where('p.activo', 1)
+                ->sum('v.stock');
+        });
+
+        if ($stockTipo === null) {
+            return response()->json([
+                'message' => 'Este tipo no tiene artículos activos donde sumar la cantidad.',
+            ], 422);
+        }
+
+        return response()->json(['ok' => true, 'stock' => $stockTipo]);
+    }
+
     public function update(Request $request, Producto $producto)
 {
     $data = $request->validate([

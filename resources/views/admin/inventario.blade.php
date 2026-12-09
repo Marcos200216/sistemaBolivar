@@ -230,6 +230,35 @@
     @media (prefers-reduced-motion: reduce) {
         * { transition: none !important; }
     }
+
+        /* ===== Vista por tipo ===== */
+    .btn-sumar {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        height: 34px; padding: 0 14px; border-radius: 9px; border: 1px solid #CFDFF8;
+        background: #EAF1FD; color: #1D4FA8; font-family: inherit; font-size: 13px;
+        font-weight: 600; white-space: nowrap; cursor: pointer; flex-shrink: 0;
+        transition: background .15s, color .15s, border-color .15s;
+    }
+    .btn-sumar svg { width: 15px; height: 15px; }
+    .btn-sumar:hover { background: #2F6BD8; border-color: #2F6BD8; color: #fff; }
+
+    .lista-tipos-movil { flex-direction: column; gap: 8px; }
+    .grupo-tipos {
+        margin: 8px 2px 0; font-size: 12px; font-weight: 700;
+        text-transform: uppercase; letter-spacing: .04em; color: var(--texto-tenue);
+    }
+    .tarjeta-tipo {
+        display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px;
+        background: var(--superficie, #fff); border: 1px solid var(--borde);
+        border-radius: 12px; box-shadow: var(--sombra-card); cursor: pointer;
+    }
+    .tarjeta-tipo .info { flex: 1; min-width: 0; }
+    .tarjeta-tipo .nombre {
+        font-size: 14px; font-weight: 700; color: var(--texto); overflow-wrap: anywhere;
+    }
+    .tarjeta-tipo .detalle { font-size: 11.5px; color: var(--texto-tenue); }
+    .tarjeta-tipo .btn-sumar { width: 38px; height: 38px; padding: 0; }
+    .total-tipos { padding: 10px 4px; text-align: right; font-size: 14px; font-weight: 700; }
 </style>
 @endpush
 
@@ -255,7 +284,7 @@
 
 {{-- Vista por tipo (Azur): un renglón por subcategoría con su stock total --}}
 <div id="vista-tipos" style="display:{{ $esAzur ? 'block' : 'none' }};">
-    <div class="tabla-scroll">
+    <div class="tabla-scroll solo-desktop">
         <table>
             <thead>
                 <tr>
@@ -263,13 +292,15 @@
                     <th>Tipo</th>
                     <th>Artículos</th>
                     <th>Stock</th>
+                    <th>Sumar</th>
                 </tr>
             </thead>
             <tbody id="cuerpo-tabla-tipos">
-                <tr><td colspan="4" class="estado-vacio">Cargando...</td></tr>
+                <tr><td colspan="5" class="estado-vacio">Cargando...</td></tr>
             </tbody>
         </table>
     </div>
+    <div class="lista-tipos-movil solo-movil" id="lista-tipos-movil"></div>
 </div>
 
 {{-- Tabla: visible en tablet/desktop — mismo patrón que Clientes --}}
@@ -443,7 +474,9 @@
         cargarInventario(1);
     }
 
-    async function cargarTipos() {
+       let tiposCargados = [];
+
+       async function cargarTipos() {
         const busqueda = document.getElementById('buscador').value.trim();
         const params = new URLSearchParams();
         if (busqueda) params.set('busqueda', busqueda);
@@ -453,31 +486,109 @@
         });
         const datos = await resp.json();
         const cuerpo = document.getElementById('cuerpo-tabla-tipos');
+        const lista = document.getElementById('lista-tipos-movil');
+        tiposCargados = datos.tipos;
 
         if (!datos.tipos.length) {
-            cuerpo.innerHTML = `<tr><td colspan="4" class="estado-vacio">No se encontraron tipos con ese filtro.</td></tr>`;
+            const vacio = 'No se encontraron tipos con ese filtro.';
+            cuerpo.innerHTML = `<tr><td colspan="5" class="estado-vacio">${vacio}</td></tr>`;
+            lista.innerHTML = `<div class="estado-vacio">${vacio}</div>`;
             return;
         }
 
+        const iconoMas = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
         let catAnterior = null;
-        let html = datos.tipos.map(t => {
-            const celdaCat = t.categoria_id === catAnterior ? '' : `<strong>${t.categoria}</strong>`;
+        let filas = '';
+        let tarjetas = '';
+
+        datos.tipos.forEach(t => {
+            const nuevaCat = t.categoria_id !== catAnterior;
             catAnterior = t.categoria_id;
-            return `
+
+            filas += `
                 <tr style="cursor:pointer;" onclick="verArticulosDeTipo(${t.id})" title="Ver los artículos de este tipo">
-                    <td>${celdaCat}</td>
+                    <td>${nuevaCat ? `<strong>${t.categoria}</strong>` : ''}</td>
                     <td>${t.subcategoria}</td>
                     <td>${t.articulos}</td>
                     <td>${badgeStock(t.stock)}</td>
+                    <td>
+                        <button type="button" class="btn-sumar" onclick="event.stopPropagation(); sumarTipo(${t.id})">${iconoMas} Sumar</button>
+                    </td>
                 </tr>`;
-        }).join('');
 
-        html += `
+            if (nuevaCat) tarjetas += `<div class="grupo-tipos">${t.categoria}</div>`;
+            tarjetas += `
+                <div class="tarjeta-tipo" onclick="verArticulosDeTipo(${t.id})">
+                    <div class="info">
+                        <div class="nombre">${t.subcategoria}</div>
+                        <div class="detalle">${t.articulos} artículos</div>
+                    </div>
+                    ${badgeStock(t.stock)}
+                    <button type="button" class="btn-sumar" aria-label="Sumar cantidad" onclick="event.stopPropagation(); sumarTipo(${t.id})">${iconoMas}</button>
+                </div>`;
+        });
+
+        cuerpo.innerHTML = filas + `
             <tr>
                 <td colspan="3" style="text-align:right;"><strong>Total</strong></td>
                 <td><strong>${datos.stock_total} und.</strong></td>
+                <td></td>
             </tr>`;
-        cuerpo.innerHTML = html;
+        lista.innerHTML = tarjetas + `<div class="total-tipos">Total: ${datos.stock_total} und.</div>`;
+    }
+
+    async function sumarTipo(subcategoriaId) {
+        const tipo = tiposCargados.find(t => t.id == subcategoriaId);
+        if (!tipo) return;
+
+        const resultado = await Swal.fire({
+            titleText: `${tipo.subcategoria} · ${tipo.categoria}`,
+            text: `Stock actual: ${tipo.stock}. ¿Cuántas unidades vas a sumar?`,
+            input: 'number',
+            inputAttributes: { min: 1, step: 1, inputmode: 'numeric' },
+            showCancelButton: true,
+            confirmButtonText: 'Sumar',
+            cancelButtonText: 'Cancelar',
+            showLoaderOnConfirm: true,
+            allowOutsideClick: () => !Swal.isLoading(),
+            preConfirm: async (valor) => {
+                const cantidad = Number(valor);
+                if (!Number.isInteger(cantidad) || cantidad < 1) {
+                    Swal.showValidationMessage('Escribí un número entero mayor a 0.');
+                    return false;
+                }
+
+                const url = `{{ route('inventario.tipos.sumar', ['subcategoria' => '__ID__']) }}`
+                    .replace('__ID__', subcategoriaId);
+
+                try {
+                    const resp = await fetch(url, {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                        },
+                        body: JSON.stringify({ cantidad })
+                    });
+                    const datos = await resp.json();
+
+                    if (!resp.ok) {
+                        Swal.showValidationMessage(datos.message || 'No se pudo sumar.');
+                        return false;
+                    }
+                    return datos;
+                } catch (e) {
+                    Swal.showValidationMessage('No hubo respuesta. Revisá el stock antes de reintentar.');
+                    return false;
+                }
+            }
+        });
+
+        if (!resultado.isConfirmed) return;
+
+        await cargarTipos();
+        Swal.fire({ icon: 'success', title: 'Cantidad sumada', text: `Nuevo stock: ${resultado.value.stock}`, timer: 2000, showConfirmButton: false });
     }
 
     // Al tocar un tipo, se pasa a "Por artículo" filtrado por ese tipo

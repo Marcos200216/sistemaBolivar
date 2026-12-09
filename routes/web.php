@@ -111,6 +111,7 @@ Route::middleware('auth')->group(function () {
 
         Route::get('/inventario', [InventarioController::class, 'index'])->name('inventario.index');
         Route::get('/inventario/tipos', [InventarioController::class, 'tipos'])->name('inventario.tipos');
+        Route::post('/inventario/tipos/{subcategoria}/sumar', [InventarioController::class, 'sumarPorTipo'])->name('inventario.tipos.sumar');
         Route::put('/inventario/productos/{producto}', [InventarioController::class, 'update'])->name('inventario.productos.update');
         Route::put('/inventario/productos/{producto}/activo', [InventarioController::class, 'alternarActivo'])->name('inventario.productos.activo');
         Route::delete('/inventario/productos/{producto}', [InventarioController::class, 'destroy'])->name('inventario.productos.destroy');
