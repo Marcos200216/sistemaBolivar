@@ -15,11 +15,12 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Atraso POR FACTURA. Solo facturas hechas en el sistema nuevo (operacion_id no nulo);
- * las migradas no entran.
- *  - Guana (mayorista): vence a los `plazo` días de la fecha de la factura (15/30/45).
- *  - Azur: vence siempre a los 30 días, sin importar el plazo elegido.
- * Los días de atraso se cuentan desde el vencimiento, y solo si la factura todavía tiene saldo.
+ * Atraso por FALTA DE ABONO. Solo facturas hechas en el sistema nuevo (operacion_id no nulo)
+ * que todavía tienen saldo.
+ * El plazo se cuenta desde lo más reciente entre la fecha de la factura y el último abono
+ * del cliente (cualquier abono con monto reinicia el conteo).
+ *  - Guana (mayorista): `plazo` de la factura (15/30/45; si es 0, 30).
+ *  - Azur: siempre 30 días.
  *
  * vencidas():    estado al momento de una visita (para el recibo; no cambia al reimprimir).
  * referencias(): estado de HOY por cliente (Rutas, Dashboard, Reportes).
@@ -45,7 +46,7 @@ class AtrasoFacturasService
         return $canal instanceof \BackedEnum ? $canal->value : (string) $canal;
     }
 
-    /** Recibo: facturas vencidas al momento de $operacion. */
+    /** Recibo: facturas atrasadas al momento de $operacion. */
     public function vencidas(Operacion $operacion, Cliente $cliente, string $canal): array
     {
         $referencia = Carbon::parse($operacion->fecha ?? $operacion->created_at)->startOfDay();
@@ -54,6 +55,7 @@ class AtrasoFacturasService
             ->where('operacion_id', '<=', $operacion->id);
 
         $pendientes = $this->pendientes($facturas, $operacion->id);
+        $ultimoAbono = $this->ultimosAbonos([$cliente->id], $operacion->id)[$cliente->id] ?? null;
 
         $filas = [];
         foreach ($facturas as $f) {
@@ -64,7 +66,7 @@ class AtrasoFacturasService
             }
 
             $plazo = $this->plazoDe($f, $canal);
-            $vence = $fecha->copy()->addDays($plazo);
+            $vence = $this->venceDe($fecha, $ultimoAbono, $plazo);
 
             if ($referencia->lte($vence)) {
                 continue; // todavía no vence
@@ -86,9 +88,9 @@ class AtrasoFacturasService
     }
 
     /**
-     * Hoy: clientes con al menos una factura nueva vencida y con saldo.
+     * Hoy: clientes con al menos una factura nueva atrasada y con saldo.
      * @param  Collection  $clientes  objetos con id (y sucursal_id; si falta, se usa la de la sesión)
-     * @return Collection  cliente_id => Carbon (vencimiento de su factura vencida más vieja),
+     * @return Collection  cliente_id => Carbon (su vencimiento más viejo),
      *                     del más antiguo al más reciente. Los días de atraso = ese Carbon hasta hoy.
      */
     public function referencias(Collection $clientes): Collection
@@ -102,6 +104,7 @@ class AtrasoFacturasService
             foreach ($grupo->pluck('id')->unique()->chunk(500) as $ids) {
                 $facturas = $this->facturasNuevas($ids->all(), [EstadoFactura::Credito->value]);
                 $pendientes = $this->pendientes($facturas, null);
+                $abonos = $this->ultimosAbonos($ids->all(), null);
 
                 foreach ($facturas as $f) {
                     $fecha = $this->fechaDe($f);
@@ -109,7 +112,7 @@ class AtrasoFacturasService
                         continue;
                     }
 
-                    $vence = $fecha->copy()->addDays($this->plazoDe($f, $canal));
+                    $vence = $this->venceDe($fecha, $abonos[$f->cliente_id] ?? null, $this->plazoDe($f, $canal));
                     if (!$hoy->gt($vence)) {
                         continue;
                     }
@@ -125,6 +128,29 @@ class AtrasoFacturasService
     }
 
     // ------------------------------------------------------------------
+
+    private function venceDe(Carbon $fechaFactura, ?Carbon $ultimoAbono, int $plazo): Carbon
+    {
+        $desde = $ultimoAbono && $ultimoAbono->gt($fechaFactura) ? $ultimoAbono : $fechaFactura;
+
+        return $desde->copy()->addDays($plazo);
+    }
+
+    /** cliente_id => fecha de su último abono con monto. */
+    private function ultimosAbonos(array $clienteIds, ?int $hastaOperacion): array
+    {
+        return Abono::withoutGlobalScopes()
+            ->whereIn('cliente_id', $clienteIds)
+            ->where('monto_abono', '>', 0)
+            ->when($hastaOperacion, fn ($q) => $q->where(
+                fn ($w) => $w->whereNull('operacion_id')->orWhere('operacion_id', '<=', $hastaOperacion)
+            ))
+            ->selectRaw('cliente_id, MAX(COALESCE(fecha, created_at)) as ultimo')
+            ->groupBy('cliente_id')
+            ->pluck('ultimo', 'cliente_id')
+            ->map(fn ($v) => Carbon::parse($v)->startOfDay())
+            ->all();
+    }
 
     private function facturasNuevas(array $clienteIds, array $estados): Collection
     {
