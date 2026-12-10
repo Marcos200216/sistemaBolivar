@@ -15,23 +15,25 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
 /**
- * Atraso POR FACTURA, nuevas y migradas.
+ * Atraso, facturas nuevas y migradas.
  *  - Guana (mayorista): vence a los `plazo` días de la fecha de la factura (15/30/45; 0 => 30).
  *  - Azur: vence siempre a los 30 días, sin importar el plazo elegido.
- * Los días de atraso se cuentan desde el vencimiento, y solo si la factura todavía tiene saldo.
  *
  * Saldo pendiente:
  *  - Nueva:    total − abonos − devoluciones − descuentos.
- *  - Migrada:  saldo_migrado − (abonos, devoluciones y descuentos hechos en el sistema nuevo).
+ *  - Migrada:  saldo_migrado − (abonos, devoluciones y descuentos del sistema nuevo).
  *              Los abonos migrados (operacion_id nulo) NO se restan: saldo_migrado ya los trae.
  *
- * vencidas():    estado al momento de una visita (recibo; no cambia al reimprimir).
- * referencias(): estado de HOY por cliente (Rutas, Dashboard, Reportes).
+ * vencidas():    RECIBO. Facturas vencidas con saldo al momento de una visita (no cambia al reimprimir).
+ * referencias(): LISTAS (Rutas, Dashboard, Reportes). Cliente atrasado = tiene alguna factura
+ *                vencida con saldo Y su último abono real fue hace más de 30 días (o nunca abonó).
+ *                Si abona, sale de la lista; a los 30 días sin abonar vuelve a salir.
  * No depende del Global Scope.
  */
 class AtrasoFacturasService
 {
     public const PLAZO_AZUR = 30;
+    public const DIAS_SIN_ABONAR = 30;
 
     public function plazoDe(Factura $f, string $canal): int
     {
@@ -91,10 +93,11 @@ class AtrasoFacturasService
     }
 
     /**
-     * Hoy: clientes con al menos una factura vencida y con saldo.
+     * Hoy: clientes con factura vencida con saldo y más de 30 días sin abonar.
      * @param  Collection  $clientes  objetos con id (y sucursal_id; si falta, se usa la de la sesión)
-     * @return Collection  cliente_id => Carbon (vencimiento de su factura vencida más vieja),
-     *                     del más antiguo al más reciente.
+     * @return Collection  cliente_id => Carbon (desde cuándo está atrasado: la fecha más reciente
+     *                     entre el vencimiento de su factura vencida más vieja y 30 días después
+     *                     de su último abono), del más antiguo al más reciente.
      */
     public function referencias(Collection $clientes): Collection
     {
@@ -105,9 +108,13 @@ class AtrasoFacturasService
             $canal = $this->canalDeSucursal($sucursalId ? (int) $sucursalId : null);
 
             foreach ($grupo->pluck('id')->unique()->chunk(500) as $ids) {
-                $facturas = $this->facturas($ids->all(), [EstadoFactura::Credito->value]);
+                $ids = $ids->values()->all();
+
+                $facturas = $this->facturas($ids, [EstadoFactura::Credito->value]);
                 $pendientes = $this->pendientes($facturas, null);
 
+                // Factura vencida con saldo más vieja de cada cliente
+                $vencimientos = [];
                 foreach ($facturas as $f) {
                     $fecha = $this->fechaDe($f);
                     if (($pendientes[$f->id] ?? 0) <= 0 || !$fecha) {
@@ -119,9 +126,33 @@ class AtrasoFacturasService
                         continue;
                     }
 
-                    if (!isset($res[$f->cliente_id]) || $vence->lt($res[$f->cliente_id])) {
-                        $res[$f->cliente_id] = $vence;
+                    if (!isset($vencimientos[$f->cliente_id]) || $vence->lt($vencimientos[$f->cliente_id])) {
+                        $vencimientos[$f->cliente_id] = $vence;
                     }
+                }
+
+                if (!$vencimientos) {
+                    continue;
+                }
+
+                $ultimos = $this->ultimosAbonos(array_keys($vencimientos));
+
+                foreach ($vencimientos as $clienteId => $vence) {
+                    $desde = $vence;
+
+                    if (isset($ultimos[$clienteId])) {
+                        $limiteAbono = Carbon::parse($ultimos[$clienteId])->startOfDay()->addDays(self::DIAS_SIN_ABONAR);
+
+                        if (!$hoy->gt($limiteAbono)) {
+                            continue; // abonó hace menos de 30 días: no está atrasado
+                        }
+
+                        if ($limiteAbono->gt($desde)) {
+                            $desde = $limiteAbono;
+                        }
+                    }
+
+                    $res[$clienteId] = $desde;
                 }
             }
         }
@@ -130,6 +161,17 @@ class AtrasoFacturasService
     }
 
     // ------------------------------------------------------------------
+
+    /** cliente_id => fecha del último abono real (los migrados usan `fecha`, los nuevos created_at). */
+    private function ultimosAbonos(array $clienteIds): Collection
+    {
+        return Abono::whereIn('cliente_id', $clienteIds)
+            // Un registro en cero es una visita sin pago, no un abono
+            ->where(fn ($w) => $w->where('monto_abono', '<>', 0)->orWhere('efectivo', '<>', 0)->orWhere('sinpe', '<>', 0))
+            ->selectRaw('cliente_id, MAX(CASE WHEN operacion_id IS NULL THEN fecha ELSE created_at END) as ultimo')
+            ->groupBy('cliente_id')
+            ->pluck('ultimo', 'cliente_id');
+    }
 
     /** Facturas nuevas, y migradas que tengan saldo_migrado > 0. */
     private function facturas(array $clienteIds, array $estados): Collection
