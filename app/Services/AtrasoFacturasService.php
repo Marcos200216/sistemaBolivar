@@ -23,6 +23,9 @@ use Illuminate\Support\Collection;
  *  - Nueva:    total − abonos − devoluciones − descuentos.
  *  - Migrada:  saldo_migrado − (abonos, devoluciones y descuentos del sistema nuevo).
  *              Los abonos migrados (operacion_id nulo) NO se restan: saldo_migrado ya los trae.
+ *  - TOPE:     lo pendiente de un cliente nunca supera su saldo real (saldo_actual; en el recibo,
+ *              el saldo_final de esa visita). Hay abonos del sistema nuevo sin factura_id que no
+ *              se pueden ligar a una factura; el exceso se descuenta de las facturas más viejas.
  *
  * vencidas():    RECIBO. Facturas vencidas con saldo al momento de una visita (no cambia al reimprimir).
  * referencias(): LISTAS (Rutas, Dashboard, Reportes). Cliente atrasado = tiene alguna factura
@@ -60,7 +63,9 @@ class AtrasoFacturasService
             ->filter(fn ($f) => $f->operacion_id === null || $f->operacion_id <= $operacion->id)
             ->values();
 
-        $pendientes = $this->pendientes($facturas, $operacion->id);
+        // Tope: lo que el cliente debía al terminar esta visita
+        $saldos = [$cliente->id => $this->centimos($operacion->saldo_final)];
+        $pendientes = $this->pendientes($facturas, $operacion->id, $saldos);
 
         $filas = [];
         foreach ($facturas as $f) {
@@ -111,7 +116,15 @@ class AtrasoFacturasService
                 $ids = $ids->values()->all();
 
                 $facturas = $this->facturas($ids, [EstadoFactura::Credito->value]);
-                $pendientes = $this->pendientes($facturas, null);
+
+                // Tope: saldo real de cada cliente
+                $saldos = Cliente::withoutGlobalScopes()
+                    ->whereIn('id', $ids)
+                    ->pluck('saldo_actual', 'id')
+                    ->map(fn ($s) => $this->centimos($s))
+                    ->all();
+
+                $pendientes = $this->pendientes($facturas, null, $saldos);
 
                 // Factura vencida con saldo más vieja de cada cliente
                 $vencimientos = [];
@@ -162,6 +175,11 @@ class AtrasoFacturasService
 
     // ------------------------------------------------------------------
 
+    private function centimos($valor): int
+    {
+        return (int) round(((float) $valor) * 100);
+    }
+
     /** cliente_id => fecha del último abono real (los migrados usan `fecha`, los nuevos created_at). */
     private function ultimosAbonos(array $clienteIds): Collection
     {
@@ -197,14 +215,16 @@ class AtrasoFacturasService
         return $fecha ? Carbon::parse($fecha)->startOfDay() : null;
     }
 
-    /** factura_id => pendiente en céntimos. */
-    private function pendientes(Collection $facturas, ?int $hastaOperacion): array
+    /**
+     * factura_id => pendiente en céntimos.
+     * @param  array  $saldos  cliente_id => saldo real en céntimos (tope). Si falta un cliente, no se topa.
+     */
+    private function pendientes(Collection $facturas, ?int $hastaOperacion, array $saldos = []): array
     {
         if ($facturas->isEmpty()) {
             return [];
         }
 
-        $c = fn ($v) => (int) round(((float) $v) * 100);
         $ids = $facturas->pluck('id');
 
         // Solo movimientos del sistema nuevo (operacion_id no nulo): los migrados ya están en saldo_migrado
@@ -220,8 +240,52 @@ class AtrasoFacturasService
 
         $out = [];
         foreach ($facturas as $f) {
-            $base = $f->operacion_id === null ? $c($f->saldo_migrado) : $c($f->total);
-            $out[$f->id] = $base - $c($abonado[$f->id] ?? 0) - $c($devuelto[$f->id] ?? 0) - $c($descontado[$f->id] ?? 0);
+            $base = $f->operacion_id === null ? $this->centimos($f->saldo_migrado) : $this->centimos($f->total);
+            $out[$f->id] = $base
+                - $this->centimos($abonado[$f->id] ?? 0)
+                - $this->centimos($devuelto[$f->id] ?? 0)
+                - $this->centimos($descontado[$f->id] ?? 0);
+        }
+
+        // Tope por cliente: hay abonos del sistema nuevo sin factura_id (o facturas de otra
+        // sucursal) que no restan de ninguna factura. Lo pendiente nunca puede superar lo que
+        // el cliente realmente debe; el exceso se descuenta de las facturas más viejas primero.
+        foreach ($facturas->groupBy('cliente_id') as $clienteId => $grupo) {
+            if (!array_key_exists($clienteId, $saldos)) {
+                continue;
+            }
+
+            $tope = max(0, (int) $saldos[$clienteId]);
+            $suma = 0;
+            foreach ($grupo as $f) {
+                $suma += max(0, $out[$f->id]);
+            }
+
+            $exceso = $suma - $tope;
+            if ($exceso <= 0) {
+                continue;
+            }
+
+            $orden = $grupo->all();
+            usort($orden, function ($a, $b) {
+                $ta = $this->fechaDe($a)?->timestamp ?? PHP_INT_MAX;
+                $tb = $this->fechaDe($b)?->timestamp ?? PHP_INT_MAX;
+
+                return [$ta, $a->id] <=> [$tb, $b->id];
+            });
+
+            foreach ($orden as $f) {
+                if ($exceso <= 0) {
+                    break;
+                }
+                $p = max(0, $out[$f->id]);
+                if ($p === 0) {
+                    continue;
+                }
+                $quita = min($p, $exceso);
+                $out[$f->id] = $p - $quita;
+                $exceso -= $quita;
+            }
         }
 
         return $out;
