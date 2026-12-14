@@ -58,6 +58,16 @@ class AtrasoFacturasService
     public function vencidas(Operacion $operacion, Cliente $cliente, string $canal): array
     {
         $referencia = Carbon::parse($operacion->fecha ?? $operacion->created_at)->startOfDay();
+        
+        // Igual que en las listas: si abonó hace 30 días o menos (contando esta visita), no hay aviso
+        $ultimo = $this->ultimosAbonos([$cliente->id], $operacion->id)[$cliente->id] ?? null;
+        $limiteAbono = $ultimo
+            ? Carbon::parse($ultimo)->startOfDay()->addDays(self::DIAS_SIN_ABONAR)
+            : null;
+
+        if ($limiteAbono && !$referencia->gt($limiteAbono)) {
+            return [];
+        }
 
         $facturas = $this->facturas([$cliente->id], [EstadoFactura::Credito->value, EstadoFactura::Saldada->value])
             ->filter(fn ($f) => $f->operacion_id === null || $f->operacion_id <= $operacion->id)
@@ -80,6 +90,12 @@ class AtrasoFacturasService
 
             if ($referencia->lte($vence)) {
                 continue; // todavía no vence
+            }
+
+            
+            // Los días de atraso se cuentan desde lo más reciente, igual que en las listas
+            if ($limiteAbono && $limiteAbono->gt($vence)) {
+                $vence = $limiteAbono->copy();
             }
 
             $filas[] = [
@@ -181,9 +197,12 @@ class AtrasoFacturasService
     }
 
     /** cliente_id => fecha del último abono real (los migrados usan `fecha`, los nuevos created_at). */
-    private function ultimosAbonos(array $clienteIds): Collection
+     /** cliente_id => fecha del último abono real (los migrados usan `fecha`, los nuevos created_at). */
+    private function ultimosAbonos(array $clienteIds, ?int $hastaOperacion = null): Collection
     {
         return Abono::whereIn('cliente_id', $clienteIds)
+            // Al reimprimir un recibo no cuentan los abonos posteriores a esa visita
+            ->when($hastaOperacion, fn ($q) => $q->where(fn ($w) => $w->whereNull('operacion_id')->orWhere('operacion_id', '<=', $hastaOperacion)))
             // Un registro en cero es una visita sin pago, no un abono
             ->where(fn ($w) => $w->where('monto_abono', '<>', 0)->orWhere('efectivo', '<>', 0)->orWhere('sinpe', '<>', 0))
             ->selectRaw('cliente_id, MAX(CASE WHEN operacion_id IS NULL THEN fecha ELSE created_at END) as ultimo')
