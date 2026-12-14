@@ -146,7 +146,7 @@ private function ejecutarAnulacion(Factura $factura, ?string $motivo, ?int $user
         throw new OperacionException('No se pudo identificar al usuario que anula la factura.');
     }
 
-    $factura = Factura::with('lineas')->lockForUpdate()->findOrFail($factura->id);
+   $factura = Factura::withoutGlobalScopes()->with('lineas')->lockForUpdate()->findOrFail($factura->id);
 
     if ($factura->estado === EstadoFactura::Anulada->value) {
         throw new OperacionException('Esta factura ya está anulada.');
@@ -249,7 +249,7 @@ private function ejecutarAnulacion(Factura $factura, ?string $motivo, ?int $user
 
         if (!empty($facturaIds)) {
             // Traspaso de facturas específicas
-            $facturas = Factura::query()
+            $facturas = Factura::withoutGlobalScopes()
                 ->where('cliente_id', $origen->id)
                 ->where('estado', EstadoFactura::Credito->value)
                 ->whereIn('id', $facturaIds)
