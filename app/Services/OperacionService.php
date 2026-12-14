@@ -683,6 +683,10 @@ if ($descuento) {
                 throw new OperacionException('Un producto de la devolución no pertenece a esa factura.');
             }
 
+                        if (mb_strtoupper(trim((string) $linea->descripcion)) === 'SALDO ANTERIOR') {
+                throw new OperacionException('«SALDO ANTERIOR» no es un producto y no se puede devolver. Para rebajar deuda usá «Modificar monto».');
+            }
+
             $cant = (float) ($li['cantidad'] ?? 0);
             if ($cant <= 0 || floor($cant) != $cant) {
                 throw new OperacionException("La cantidad a devolver de «{$linea->descripcion}» debe ser un entero mayor a 0.");
