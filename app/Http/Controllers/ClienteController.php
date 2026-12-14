@@ -51,29 +51,37 @@ class ClienteController extends Controller
 
 public function update(Request $request, Cliente $cliente)
 {
-    $sucursalAnterior = $cliente->sucursal_id;
+    $sucursalAnterior = (int) $cliente->sucursal_id;
 
     $datos = $this->validarDatos($request, $cliente);
     $datos['maximocredito'] = $datos['maximocredito'] ?? 0;
 
-    $cambioDeSucursal = (int) $datos['sucursal_id'] !== (int) $sucursalAnterior;
-
-    $cliente->update($datos);
+    $sucursalNueva = (int) $datos['sucursal_id'];
+    $cambioDeSucursal = $sucursalNueva !== $sucursalAnterior;
+    $mover = app(\App\Services\MoverClienteSucursalService::class);
 
     if ($cambioDeSucursal) {
-        // Limpia las filas huérfanas: el cliente ya no pertenece a ninguna
-        // ruta de la sucursal de la que se fue (Ordenada o Aleatoria,
-        // Activos o Cancelados — todas las rutas de esa sucursal vieja).
-        \App\Models\RutaCliente::where('cliente_id', $cliente->id)
-            ->whereIn('ruta_id', \App\Models\Ruta::withoutGlobalScopes()
-                ->where('sucursal_id', $sucursalAnterior)
-                ->pluck('id'))
-            ->delete();
+        $mover->asegurarTablaRespaldo(); // antes de abrir la transacción
     }
+
+    \Illuminate\Support\Facades\DB::transaction(function () use ($cliente, $datos, $cambioDeSucursal, $sucursalAnterior, $sucursalNueva, $mover) {
+        $cliente->update($datos);
+
+        if ($cambioDeSucursal) {
+            // El cliente sale de las rutas de la sucursal vieja
+            \App\Models\RutaCliente::where('cliente_id', $cliente->id)
+                ->whereIn('ruta_id', \App\Models\Ruta::withoutGlobalScopes()
+                    ->where('sucursal_id', $sucursalAnterior)
+                    ->pluck('id'))
+                ->delete();
+
+            // Y todas sus cuentas pasan con él a la nueva
+            $mover->mover((int) $cliente->id, $sucursalAnterior, $sucursalNueva);
+        }
+    });
 
     return response()->json(['ok' => true, 'mensaje' => 'Cliente actualizado correctamente.']);
 }
-
     public function destroy(Cliente $cliente)
 {
     try {
