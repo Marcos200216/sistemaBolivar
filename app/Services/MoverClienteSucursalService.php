@@ -61,7 +61,7 @@ class MoverClienteSucursalService
         }
 
         // El resto solo cambia de sucursal
-        foreach (['facturas', 'apartados', 'recibo_envios', 'ajustes_saldo'] as $tabla) {
+               foreach (['facturas', 'apartados', 'reservas', 'recibo_envios', 'ajustes_saldo'] as $tabla) {
             $filas = DB::table($tabla)
                 ->where('cliente_id', $clienteId)
                 ->where('sucursal_id', '<>', $destino)
