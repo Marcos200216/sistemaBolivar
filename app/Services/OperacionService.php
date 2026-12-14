@@ -638,7 +638,7 @@ if ($descuento) {
     /** @return int monto devuelto en céntimos */
     private function registrarDevolucion(Operacion $op, Cliente $cliente, bool $mueveStock, array $dev, array &$facturasTocadas): int
     {
-        $factura = Factura::with('lineas')->find($dev['factura_id'] ?? null);
+        $factura = Factura::withoutGlobalScopes()->with('lineas')->find($dev['factura_id'] ?? null);
         if (!$factura || (int) $factura->cliente_id !== (int) $cliente->id) {
             throw new OperacionException('La factura de la devolución no pertenece a este cliente.');
         }
@@ -1075,7 +1075,7 @@ private function registrarDescuento(Operacion $op, Cliente $cliente, Sucursal $s
                 $f = $facturaVentaActual;
                 $tope = $pendientes[$f->id] ?? 0;
             } else {
-                $f = Factura::find($facturaIdSolicitado);
+                $f = Factura::withoutGlobalScopes()->find($facturaIdSolicitado);
                 if (!$f || (int) $f->cliente_id !== (int) $cliente->id) {
                     throw new OperacionException('La factura elegida no pertenece a este cliente.');
                 }
@@ -1272,7 +1272,9 @@ private function registrarDescuento(Operacion $op, Cliente $cliente, Sucursal $s
 
 private function facturasCreditoAbiertas(int $clienteId)
 {
-    return Factura::query()
+    // Sin scope: el cliente ya se validó en la sucursal de la sesión, pero sus facturas
+    // pueden tener otra sucursal_id (desfase desde la migración).
+    return Factura::withoutGlobalScopes()
         ->where('cliente_id', $clienteId)
         ->where('estado', EstadoFactura::Credito->value)
         ->orderByRaw('COALESCE(facturas.fecha, facturas.created_at)')
@@ -1307,7 +1309,7 @@ private function facturasCreditoAbiertas(int $clienteId)
             return;
         }
 
-               $facturas = Factura::query()
+               $facturas = Factura::withoutGlobalScopes()
             ->whereIn('id', $facturaIds)
             ->whereIn('estado', [EstadoFactura::Credito->value, EstadoFactura::Saldada->value])
             ->get();
