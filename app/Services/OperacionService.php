@@ -264,8 +264,12 @@ private function ejecutarAnulacion(Factura $factura, ?string $motivo, ?int $user
                 if ($p <= 0) {
                     throw new OperacionException("La factura #{$f->id} ya no tiene saldo pendiente.");
                 }
-                $plan[] = [$f->id, $p];
+                              $plan[] = [$f->id, $p];
                 $monto += $p;
+            }
+
+            if ($monto > $saldoOrigen) {
+                throw new OperacionException('Las facturas elegidas suman más de lo que el cliente debe. Traspasá el saldo completo.');
             }
         } else {
             // Traspaso del saldo total: mismo criterio que el abono automático
