@@ -104,6 +104,7 @@ class AtrasoFacturasService
             }
 
             $filas[] = [
+                                'factura_id' => $f->id,
                 'numero' => $f->operacion_id ? $f->operacion?->numero : $f->factura_id_legacy,
                 'fecha' => $fecha->format('d/m/Y'),
                 'vence' => $vence->format('d/m/Y'),

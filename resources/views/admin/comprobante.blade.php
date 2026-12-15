@@ -138,7 +138,8 @@
         margin-top: 16px; padding: 9px 12px; background: #FFF7E6; border: 1px solid #F3D999;
         border-radius: 8px; font-size: 10.5px; line-height: 1.55; color: #8A5A00;
     }
-
+    table.tabla tr.fila-atraso td { background: #FDECEC; }
+    .atraso-nota { color: #B42318; font-weight: 700; font-size: 10px; }
         .aviso-atraso {
         margin-top: 18px; padding: 12px 14px; background: #FDECEC; border: 1px solid #F3A3A3;
         border-radius: 10px; color: #A30000;
@@ -406,33 +407,7 @@
         </tr>
     </table>
 
-        {{-- ===== Aviso de atraso (por factura vencida) ===== --}}
-    @if (!empty($vencidas))
-        <div class="aviso-atraso">
-            <div class="titulo">⚠ Cuenta en atraso</div>
-            <table class="tabla">
-                <thead>
-                    <tr>
-                        <th>Factura</th>
-                        <th>Vencía</th>
-                        <th class="monto">Días de atraso</th>
-                        <th class="monto">Pendiente</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($vencidas as $v)
-                        <tr>
-                            <td>#{{ $v['numero'] ?? '—' }}</td>
-                            <td>{{ $v['vence'] }} <span class="tenue">(plazo {{ $v['plazo'] }} días)</span></td>
-                            <td class="monto"><strong>{{ $v['dias'] }} {{ $v['dias'] === 1 ? 'día' : 'días' }}</strong></td>
-                            <td class="monto">₡{{ number_format($v['pendiente'], 2) }}</td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
-    @endif
-
+     
     {{-- ===== Estado de la cuenta ===== --}}
        @if (!empty($cuentas['filas']))
         <div style="page-break-inside: avoid;">
@@ -449,11 +424,12 @@
             </thead>
             <tbody>
                 @foreach ($cuentas['filas'] as $fila)
-                    <tr class="{{ $fila['resaltar'] ? 'fila-resaltada' : '' }}">
+                                  <tr class="{{ $fila['resaltar'] ? 'fila-resaltada' : '' }} {{ !empty($fila['atraso']) ? 'fila-atraso' : '' }}">
                         <td>
                             {{ $fila['etiqueta'] }}
                             @if ($fila['fecha']) <span class="tenue">· {{ $fila['fecha'] }}</span> @endif
                             @if ($fila['nota']) <span class="tenue">· {{ $fila['nota'] }}</span> @endif
+                                                        @if (!empty($fila['atraso'])) <span class="atraso-nota">· Vencida el {{ $fila['atraso']['vence'] }} · {{ $fila['atraso']['dias'] }} días de atraso</span> @endif
                         </td>
                         <td class="monto">{{ $dinero($fila['antes']) }}</td>
                         <td class="monto">{{ $movimiento($fila['mov']) }}</td>

@@ -102,7 +102,7 @@ class ComprobantePdfService
             'canal' => $canal,
             'nombreCanal' => $nombreCanal,
             'logo' => $logo,
-            'cuentas' => $this->cuentasAlEmitir($operacion, $cliente),
+                        'cuentas' => $this->cuentasAlEmitir($operacion, $cliente, app(AtrasoFacturasService::class)->vencidas($operacion, $cliente, $canal)),
                         'vencidas' => app(AtrasoFacturasService::class)->vencidas($operacion, $cliente, $canal),
             'destinos' => $this->destinosAbono($operacion),
             'facturaAnulada' => $facturaAnulada,
@@ -124,10 +124,11 @@ class ComprobantePdfService
      *   total siempre coincida con operaciones.saldo_inicial / saldo_final.
      * - Todo en céntimos (enteros) para evitar errores de redondeo.
      */
-        private function cuentasAlEmitir(Operacion $operacion, Cliente $cliente): array
+           private function cuentasAlEmitir(Operacion $operacion, Cliente $cliente, array $vencidas = []): array
     {
         $c = fn ($v) => (int) round(((float) $v) * 100);
         $m = fn (int $centimos) => round($centimos / 100, 2);
+                $atrasoPorFactura = collect($vencidas)->keyBy('factura_id');
 
         // Facturas migradas: solo entran como fila si ESTA operación les movió algo.
         $idsMigradasMovidas = Abono::where('operacion_id', $operacion->id)->whereNotNull('factura_id')->pluck('factura_id')
@@ -196,6 +197,7 @@ class ComprobantePdfService
                 'mov' => $m($despues - $antes),
                                 'despues' => $m($despues),
                 'resaltar' => $abonadoEsta > 0 || $descEsta > 0,
+                                'atraso' => $atrasoPorFactura->get($f->id),
             ];
         }
 
