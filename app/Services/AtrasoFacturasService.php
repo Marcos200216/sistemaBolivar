@@ -84,6 +84,9 @@ class AtrasoFacturasService
         // Tope: lo que el cliente debía al terminar esta visita
         $saldos = [$cliente->id => $this->centimos($operacion->saldo_final)];
         $pendientes = $this->pendientes($facturas, $operacion->id, $saldos);
+                $porFactura = $canal === 'mayorista'
+            ? $this->ultimosAbonosPorFactura($facturas->pluck('id')->all(), $operacion->id)
+            : null;
 
         $filas = [];
         foreach ($facturas as $f) {
@@ -94,7 +97,7 @@ class AtrasoFacturasService
             }
 
             $plazo = $this->plazoDe($f, $canal);
-            $vence = $this->venceDe($fecha, $plazo, $ultimo);
+                       $vence = $this->venceDe($fecha, $plazo, $porFactura !== null ? ($porFactura[$f->id] ?? null) : $ultimo);
 
             if ($referencia->lte($vence)) {
                 continue; // todavía no vence
@@ -141,6 +144,9 @@ class AtrasoFacturasService
 
                 $pendientes = $this->pendientes($facturas, null, $saldos);
                 $ultimos = $this->ultimosAbonos($ids);
+                                $porFactura = $canal === 'mayorista'
+                    ? $this->ultimosAbonosPorFactura($facturas->pluck('id')->all())
+                    : null;
 
                 foreach ($facturas as $f) {
                     $fecha = $this->fechaDe($f);
@@ -148,7 +154,7 @@ class AtrasoFacturasService
                         continue;
                     }
 
-                    $vence = $this->venceDe($fecha, $this->plazoDe($f, $canal), $ultimos[$f->cliente_id] ?? null);
+                                      $vence = $this->venceDe($fecha, $this->plazoDe($f, $canal), $porFactura !== null ? ($porFactura[$f->id] ?? null) : ($ultimos[$f->cliente_id] ?? null));
                     if (!$hoy->gt($vence)) {
                         continue;
                     }
@@ -182,6 +188,21 @@ class AtrasoFacturasService
             ->selectRaw('cliente_id, MAX(CASE WHEN operacion_id IS NULL THEN fecha ELSE created_at END) as ultimo')
             ->groupBy('cliente_id')
             ->pluck('ultimo', 'cliente_id');
+    }
+
+        /** factura_id => fecha del último abono real aplicado a esa factura (para Guana). */
+    private function ultimosAbonosPorFactura(array $facturaIds, ?int $hastaOperacion = null): Collection
+    {
+        if (empty($facturaIds)) {
+            return collect();
+        }
+
+        return Abono::whereIn('factura_id', $facturaIds)
+            ->when($hastaOperacion, fn ($q) => $q->where(fn ($w) => $w->whereNull('operacion_id')->orWhere('operacion_id', '<=', $hastaOperacion)))
+            ->where(fn ($w) => $w->where('monto_abono', '<>', 0)->orWhere('efectivo', '<>', 0)->orWhere('sinpe', '<>', 0))
+            ->selectRaw('factura_id, MAX(CASE WHEN operacion_id IS NULL THEN fecha ELSE created_at END) as ultimo')
+            ->groupBy('factura_id')
+            ->pluck('ultimo', 'factura_id');
     }
 
     /** Facturas nuevas, y migradas que tengan saldo_migrado > 0. */
