@@ -55,19 +55,27 @@ class AtrasoFacturasService
     }
 
     /** Recibo: facturas vencidas al momento de $operacion. */
+       /** Vence a los `plazo` días de lo más reciente entre la factura y el último abono. */
+    private function venceDe(Carbon $fecha, int $plazo, $ultimoAbono): Carbon
+    {
+        $desde = $fecha->copy();
+
+        if ($ultimoAbono) {
+            $abono = Carbon::parse($ultimoAbono)->startOfDay();
+            if ($abono->gt($desde)) {
+                $desde = $abono;
+            }
+        }
+
+        return $desde->addDays($plazo);
+    }
+
+    /** Recibo: facturas vencidas al momento de $operacion. */
     public function vencidas(Operacion $operacion, Cliente $cliente, string $canal): array
     {
         $referencia = Carbon::parse($operacion->fecha ?? $operacion->created_at)->startOfDay();
-        
-        // Igual que en las listas: si abonó hace 30 días o menos (contando esta visita), no hay aviso
-        $ultimo = $this->ultimosAbonos([$cliente->id], $operacion->id)[$cliente->id] ?? null;
-        $limiteAbono = $ultimo
-            ? Carbon::parse($ultimo)->startOfDay()->addDays(self::DIAS_SIN_ABONAR)
-            : null;
 
-        if ($limiteAbono && !$referencia->gt($limiteAbono)) {
-            return [];
-        }
+        $ultimo = $this->ultimosAbonos([$cliente->id], $operacion->id)[$cliente->id] ?? null;
 
         $facturas = $this->facturas([$cliente->id], [EstadoFactura::Credito->value, EstadoFactura::Saldada->value])
             ->filter(fn ($f) => $f->operacion_id === null || $f->operacion_id <= $operacion->id)
@@ -86,16 +94,10 @@ class AtrasoFacturasService
             }
 
             $plazo = $this->plazoDe($f, $canal);
-            $vence = $fecha->copy()->addDays($plazo);
+            $vence = $this->venceDe($fecha, $plazo, $ultimo);
 
             if ($referencia->lte($vence)) {
                 continue; // todavía no vence
-            }
-
-            
-            // Los días de atraso se cuentan desde lo más reciente, igual que en las listas
-            if ($limiteAbono && $limiteAbono->gt($vence)) {
-                $vence = $limiteAbono->copy();
             }
 
             $filas[] = [
@@ -114,11 +116,8 @@ class AtrasoFacturasService
     }
 
     /**
-     * Hoy: clientes con factura vencida con saldo y más de 30 días sin abonar.
-     * @param  Collection  $clientes  objetos con id (y sucursal_id; si falta, se usa la de la sesión)
-     * @return Collection  cliente_id => Carbon (desde cuándo está atrasado: la fecha más reciente
-     *                     entre el vencimiento de su factura vencida más vieja y 30 días después
-     *                     de su último abono), del más antiguo al más reciente.
+     * Listas: clientes que pasaron el plazo sin abonar y todavía deben.
+     * @return Collection  cliente_id => Carbon (desde cuándo está atrasado), del más antiguo al más reciente.
      */
     public function referencias(Collection $clientes): Collection
     {
@@ -141,47 +140,22 @@ class AtrasoFacturasService
                     ->all();
 
                 $pendientes = $this->pendientes($facturas, null, $saldos);
+                $ultimos = $this->ultimosAbonos($ids);
 
-                // Factura vencida con saldo más vieja de cada cliente
-                $vencimientos = [];
                 foreach ($facturas as $f) {
                     $fecha = $this->fechaDe($f);
                     if (($pendientes[$f->id] ?? 0) <= 0 || !$fecha) {
                         continue;
                     }
 
-                    $vence = $fecha->copy()->addDays($this->plazoDe($f, $canal));
+                    $vence = $this->venceDe($fecha, $this->plazoDe($f, $canal), $ultimos[$f->cliente_id] ?? null);
                     if (!$hoy->gt($vence)) {
                         continue;
                     }
 
-                    if (!isset($vencimientos[$f->cliente_id]) || $vence->lt($vencimientos[$f->cliente_id])) {
-                        $vencimientos[$f->cliente_id] = $vence;
+                    if (!$res->has($f->cliente_id) || $vence->lt($res->get($f->cliente_id))) {
+                        $res->put($f->cliente_id, $vence);
                     }
-                }
-
-                if (!$vencimientos) {
-                    continue;
-                }
-
-                $ultimos = $this->ultimosAbonos(array_keys($vencimientos));
-
-                foreach ($vencimientos as $clienteId => $vence) {
-                    $desde = $vence;
-
-                    if (isset($ultimos[$clienteId])) {
-                        $limiteAbono = Carbon::parse($ultimos[$clienteId])->startOfDay()->addDays(self::DIAS_SIN_ABONAR);
-
-                        if (!$hoy->gt($limiteAbono)) {
-                            continue; // abonó hace menos de 30 días: no está atrasado
-                        }
-
-                        if ($limiteAbono->gt($desde)) {
-                            $desde = $limiteAbono;
-                        }
-                    }
-
-                    $res[$clienteId] = $desde;
                 }
             }
         }
