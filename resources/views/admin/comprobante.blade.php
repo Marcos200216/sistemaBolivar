@@ -428,7 +428,7 @@
                             {{ $fila['etiqueta'] }}
                             @if ($fila['fecha']) <span class="tenue">· {{ $fila['fecha'] }}</span> @endif
                             @if ($fila['nota']) <span class="tenue">· {{ $fila['nota'] }}</span> @endif
-                                                        @if (!empty($fila['atraso'])) <span class="atraso-nota">· · Vence {{ substr($fila['atraso']['vence'], 0, 5) }} · {{ $fila['atraso']['dias'] }} días</span> @endif
+                                                                                                      @if (!empty($fila['atraso'])) <span class="atraso-nota">Venció {{ substr($fila['atraso']['vence'], 0, 5) }} · {{ $fila['atraso']['dias'] }} días</span> @endif
                         </td>
                         <td class="monto">{{ $dinero($fila['antes']) }}</td>
                         <td class="monto">{{ $movimiento($fila['mov']) }}</td>
