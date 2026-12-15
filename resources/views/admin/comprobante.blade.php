@@ -12,6 +12,7 @@
     $dinero = fn ($v) => ($v < 0 ? '−' : '') . '₡' . number_format(abs($v), 2);
     $movimiento = fn ($v) => $v == 0 ? '—' : (($v > 0 ? '+ ' : '− ') . '₡' . number_format(abs($v), 2));
     $saldoFavor = $operacion->saldo_final < 0;
+        $marcaNombre = $nombreCanal ?? ($negocio ?? 'Distribuidora Bolívar');
 @endphp
 <html lang="es">
 <head>
@@ -172,8 +173,10 @@
 </style>
 </head>
 <body>
+@if ($paraPdf)
+    @include('admin._banda_comprobante')
+@endif
 <div class="hoja">
-
     @if (!$paraPdf)
         <div class="acciones no-imprimir">
             <button type="button" class="btn btn-sec" onclick="window.print()">Imprimir</button>
@@ -194,32 +197,10 @@
         </div>
     @endif
 
-    @php
-        $marcaNombre = $nombreCanal ?? ($negocio ?? 'Distribuidora Bolívar');
-        $logoSrc = !empty($logo) ? ($paraPdf ? public_path('images/' . $logo) : asset('images/' . $logo)) : null;
-    @endphp
-    <div class="banda {{ $paraPdf ? 'cab-fijo' : '' }}">
-        <table class="cab">
-            <tr>
-                <td class="cab-izq">
-                    @if ($logoSrc)
-                        <div class="logo-caja"><img src="{{ $logoSrc }}" alt="{{ $marcaNombre }}"></div>
-                        <div class="marca-sub">{{ $marcaNombre }}</div>
-                    @else
-                        <div class="marca-txt">{{ $marcaNombre }}</div>
-                    @endif
-                </td>
-                <td class="cab-der">
-                    <div class="tipo-doc">{{ $titulo }}</div>
-                    <div class="num-doc">{{ '#' . $operacion->numero }}</div>
-                    @if ($operacion->fecha)
-                        <div class="fecha-doc">{{ optional($operacion->fecha)->format('d/m/Y H:i') }}</div>
-                    @endif
-                </td>
-            </tr>
-        </table>
-    </div>
-
+     @if (!$paraPdf)
+        @include('admin._banda_comprobante')
+    @endif
+   
     <table class="info">
         <tr>
             <td class="a">
