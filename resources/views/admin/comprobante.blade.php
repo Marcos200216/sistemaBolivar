@@ -453,7 +453,8 @@
     @endif
 
     {{-- ===== Estado de la cuenta ===== --}}
-    @if (!empty($cuentas['filas']))
+       @if (!empty($cuentas['filas']))
+        <div style="page-break-inside: avoid;">
         <div class="seccion">Estado de la cuenta</div>
         <table class="tabla">
             <thead>
@@ -492,7 +493,8 @@
                  
                 </tr>
             </tfoot>
-        </table>
+              </table>
+        </div>
     @endif
 
     <div class="pie {{ $paraPdf ? 'pie-fijo' : '' }}">
