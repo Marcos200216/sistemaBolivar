@@ -201,6 +201,96 @@ private function ejecutarAnulacion(Factura $factura, ?string $motivo, ?int $user
     return $factura;
 }
 
+    /** Anula el abono de una visita: lo respalda en abonos_anulados, lo saca de abonos y devuelve el monto al saldo del cliente. */
+    public function anularAbono(int $operacionId, ?string $motivo, ?int $userId = null): string
+    {
+        DB::beginTransaction();
+        try {
+            [$clienteId, $monto] = $this->ejecutarAnulacionAbono($operacionId, $motivo, $userId);
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollBack();
+            throw $e;
+        }
+
+        $this->sincronizarRutas($clienteId);
+
+        return $this->m($monto);
+    }
+
+    private function ejecutarAnulacionAbono(int $operacionId, ?string $motivo, ?int $userId): array
+    {
+        $userId = $userId ?? Auth::id();
+        if (!$userId) {
+            throw new OperacionException('No se pudo identificar al usuario que anula el abono.');
+        }
+
+        $motivo = trim((string) $motivo);
+        if ($motivo === '') {
+            throw new OperacionException('Escribí el motivo de la anulación.');
+        }
+
+        $op = Operacion::withoutGlobalScopes()->lockForUpdate()->findOrFail($operacionId);
+
+        $abonos = Abono::where('operacion_id', $op->id)->where('monto_abono', '>', 0)->lockForUpdate()->get();
+        if ($abonos->isEmpty()) {
+            throw new OperacionException('Esta visita no tiene abonos para anular.');
+        }
+
+        $limite = now()->subHours(self::HORAS_LIMITE_ANULACION);
+        if ($abonos->contains(fn ($a) => $a->created_at && $a->created_at->lt($limite))) {
+            throw new OperacionException(
+                'Este abono tiene más de ' . self::HORAS_LIMITE_ANULACION . ' horas y ya no se puede anular desde acá.'
+            );
+        }
+
+        $hayPosterior = Operacion::withoutGlobalScopes()
+            ->where('cliente_id', $op->cliente_id)
+            ->where('id', '>', $op->id)
+            ->where(fn ($q) => $q->where('no_abono', false)->orWhereNull('no_abono'))
+            ->exists();
+        if ($hayPosterior) {
+            throw new OperacionException('Este cliente ya tuvo otra visita después de este abono, por eso no se puede anular.');
+        }
+
+        $cliente = Cliente::withoutGlobalScopes()->lockForUpdate()->findOrFail($op->cliente_id);
+
+        $monto = 0;
+        foreach ($abonos as $a) {
+            $monto += $this->c($a->monto_abono);
+        }
+
+        $saldoAntes = $this->c($cliente->saldo_actual);
+        $saldoDespues = $saldoAntes + $monto;
+
+        DB::table('abonos_anulados')->insert([
+            'sucursal_id' => $op->sucursal_id,
+            'operacion_id' => $op->id,
+            'cliente_id' => $cliente->id,
+            'anulado_por' => $userId,
+            'monto_total' => $this->m($monto),
+            'saldo_cliente_antes' => $this->m($saldoAntes),
+            'saldo_cliente_despues' => $this->m($saldoDespues),
+            'motivo' => mb_substr($motivo, 0, 500),
+            'filas' => $abonos->toJson(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $facturaIds = $abonos->pluck('factura_id')->filter()->unique()->values()->all();
+
+        Abono::whereIn('id', $abonos->pluck('id')->all())->delete();
+
+        $cliente->saldo_actual = $this->m($saldoDespues);
+        $cliente->save();
+
+        $op->saldo_final = $this->m($this->c($op->saldo_final) + $monto);
+        $op->save();
+
+        $this->actualizarEstados($facturaIds);
+
+        return [(int) $cliente->id, $monto];
+    }
 
 
     private function ejecutarTraspaso(array $datos): array

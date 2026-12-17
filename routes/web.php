@@ -85,6 +85,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/facturacion/subcategorias', [FacturacionController::class, 'subcategorias'])->name('facturacion.subcategorias');
         Route::post('/facturacion', [FacturacionController::class, 'guardar'])->name('facturacion.guardar');
         Route::post('/facturas/{factura}/anular', [FacturacionController::class, 'anular'])->name('facturas.anular');
+        Route::post('/operaciones/{operacion}/anular-abono', [FacturacionController::class, 'anularAbono'])->name('abonos.anular');
 
         // Comprobante (17.4) + fotos de comprobante de sinpe.
         Route::get('/operaciones/{operacion}/comprobante', [ComprobanteController::class, 'mostrar'])->name('operaciones.comprobante');
@@ -152,7 +153,7 @@ Route::middleware('auth')->group(function () {
             Route::put('/compras/proveedores/{proveedor}', [CompraController::class, 'actualizarProveedor'])->name('compras.proveedores.update');
             Route::delete('/compras/proveedores/{proveedor}', [CompraController::class, 'eliminarProveedor'])->name('compras.proveedores.destroy');
 
-                       // Reservas (agenda de citas). Solo superadmin; el controlador además rechaza las sucursales que no son Guana.
+            // Reservas (agenda de citas). Solo superadmin; el controlador además rechaza las sucursales que no son Guana.
             Route::get('/reservas', [ReservaController::class, 'index'])->name('reservas.index');
             Route::post('/reservas', [ReservaController::class, 'store'])->name('reservas.store');
             Route::put('/reservas/{reserva}', [ReservaController::class, 'update'])->whereNumber('reserva')->name('reservas.update');

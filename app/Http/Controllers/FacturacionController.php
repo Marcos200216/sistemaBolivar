@@ -335,6 +335,28 @@ class FacturacionController extends Controller
         ]);
     }
 
+        /** Anula el abono de una visita, restringido a superadmin. */
+    public function anularAbono(Request $request, int $operacion, OperacionService $servicio)
+    {
+        if (!Auth::user()?->es_superadmin) {
+            return response()->json(['mensaje' => 'Solo un superadmin puede anular un abono.'], 403);
+        }
+
+        $request->validate([
+            'motivo' => 'required|string|max:500',
+        ]);
+
+        try {
+            $monto = $servicio->anularAbono($operacion, $request->input('motivo'), Auth::id());
+        } catch (OperacionException $e) {
+            return response()->json(['mensaje' => $e->getMessage()], 422);
+        }
+
+        return response()->json([
+            'mensaje' => 'Abono anulado. Se devolvieron ₡' . number_format((float) $monto, 2, ',', ' ') . ' al saldo del cliente.',
+        ]);
+    }
+
 
     /** Anula una factura fresca (ítem 7), restringido a superadmin. */
     public function anular(Request $request, Factura $factura, OperacionService $servicio)

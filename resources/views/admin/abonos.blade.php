@@ -685,7 +685,7 @@
         const URL_COMPROBANTE = @json(route('operaciones.comprobante', ['operacion' => '__ID__']));
         const URL_RECIBO_HISTORICO = @json(route('abonos.recibo-historico', ['abono' => '__ID__']));
         const URL_FACTURA_HISTORICA = @json(route('abonos.factura-historica', ['factura' => '__ID__']));
-        const URL_ANULAR = @json(route('facturas.anular', ['factura' => '__ID__']));
+       const URL_ANULAR = @json(route('facturas.anular', ['factura' => '__ID__'])); const URL_ANULAR_ABONO = @json(route('abonos.anular', ['operacion' => '__ID__']));
         const ES_SUPERADMIN = @json(auth()->user()?->es_superadmin ?? false);
         const URL_RECIBO_PDF = @json(route('operaciones.recibo.pdf', ['operacion' => '__ID__']));
         const URL_RECIBO_REENVIAR = @json(route('operaciones.recibo.reenviar', ['operacion' => '__ID__']));
@@ -1046,7 +1046,7 @@
                 <div class="derecha">
                     <div class="monto">${monto}</div>
                     ${enlaceHistorial(h)}
-                    ${accionesRecibo(h)}
+                   ${accionesRecibo(h)}${botonAnularAbono(h)}
                 </div>
             </div>`;
         }
@@ -1229,6 +1229,66 @@
 
                 // Refrescar el modal (si sigue abierto en el mismo cliente) y la lista/saldos
                 if (clienteAbierto) cargarFacturas(clienteAbierto);
+                cargar();
+            } catch (e) {
+                Swal.fire('Error de conexión', 'Intentá de nuevo.', 'error');
+            }
+        }
+
+                // ----- Anular abono de una visita -----
+
+        function botonAnularAbono(h) {
+            if (!ES_SUPERADMIN || h.tipo !== 'abono' || !h.operacion_id || h.es_traspaso) return '';
+            return `<br><button type="button" class="btn btn-peligro btn-anular-abono" style="margin-top:6px;" data-op="${h.operacion_id}">Anular abono</button>`;
+        }
+
+        document.addEventListener('click', (e) => {
+            const b = e.target.closest('.btn-anular-abono');
+            if (!b) return;
+            anularAbono(Number(b.dataset.op));
+        });
+
+        async function anularAbono(operacionId) {
+            const {
+                value: motivo,
+                isConfirmed
+            } = await Swal.fire({
+                title: '¿Anular este abono?',
+                html: 'Se anula el abono completo de esa visita (si se repartió entre varias facturas, se anulan todas). La plata vuelve a la deuda del cliente y las facturas que quedaron saldadas se reabren. Solo se puede dentro de las 24 horas y si es la última visita del cliente.',
+                input: 'text',
+                inputLabel: 'Motivo (obligatorio)',
+                inputPlaceholder: 'Ej: se digitó mal el monto',
+                inputValidator: (v) => (!v || !v.trim()) ? 'Escribí el motivo.' : null,
+                showCancelButton: true,
+                confirmButtonText: 'Anular abono',
+                cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#a30000',
+            });
+
+            if (!isConfirmed) return;
+
+            try {
+                const r = await fetch(URL_ANULAR_ABONO.replace('__ID__', operacionId), {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': token
+                    },
+                    body: JSON.stringify({
+                        motivo: motivo
+                    }),
+                });
+                const datos = await r.json();
+
+                if (!r.ok) {
+                    Swal.fire('No se pudo anular', datos.mensaje ?? 'Ocurrió un error.', 'error');
+                    return;
+                }
+
+                Swal.fire('Abono anulado', datos.mensaje ?? '', 'success');
+
+                if (clienteAbierto) cargarHistorial(clienteAbierto);
                 cargar();
             } catch (e) {
                 Swal.fire('Error de conexión', 'Intentá de nuevo.', 'error');
