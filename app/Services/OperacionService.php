@@ -1253,6 +1253,10 @@ private function registrarDescuento(Operacion $op, Cliente $cliente, Sucursal $s
             throw new OperacionException('Un tipo de la venta no pertenece al catálogo de esta sucursal.');
         }
         $nombre = $tipo->sub . ' (' . $tipo->cat . ')';
+                $talla = (string) ($li['talla'] ?? '');
+        if ($talla !== '') {
+            $nombre .= ' talla ' . ($talla === '.' ? 'Única' : $talla);
+        }
 
         $cant = (float) ($li['cantidad'] ?? 0);
         if ($cant < 1 || floor($cant) != $cant) {
@@ -1270,6 +1274,7 @@ private function registrarDescuento(Operacion $op, Cliente $cliente, Sucursal $s
             ->join('productos as p', 'p.id', '=', 'v.producto_id')
             ->where('p.subcategoria_id', $subId)
             ->where('p.activo', 1)
+                        ->when($talla !== '', fn ($q) => $q->where('v.talla', $talla))
             ->where('v.stock', '>', 0)
             ->orderByDesc('v.stock')
             ->get(['v.id as variante_id', 'v.producto_id', 'v.stock']);

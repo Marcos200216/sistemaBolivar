@@ -1188,7 +1188,7 @@
                 if (MUEVE_STOCK) {
                     $('sug-producto').innerHTML = lista.map(t => `
                 <div class="sugerencia-item" onclick='elegirTipo(${JSON.stringify(t).replace(/'/g, "&#39;")})'>
-                    <div class="sug-nombre">${t.subcategoria} · ${t.categoria}</div>
+                  <div class="sug-nombre">${t.subcategoria} · ${t.categoria} — Talla ${t.talla === '.' ? 'Única' : t.talla}</div>
                     <div class="sec" style="opacity:.75;">${t.stock > 0 ? t.stock + ' disponibles' : 'Sin stock'}</div>
                 </div>`).join('') || '<div class="sugerencia-item sec">Sin resultados</div>';
                     $('sug-producto').classList.add('abierto');
@@ -1213,11 +1213,13 @@
         });
 
         // Azur: un tipo (subcategoría) se trata como un "producto" sin variante, con el stock total del tipo
-        function elegirTipo(t) {
+               function elegirTipo(t) {
+            const talla = t.talla === '.' ? 'Única' : t.talla;
             elegirProducto({
                 esTipo: true,
                 id: t.id,
-                nombre: `${t.subcategoria} (${t.categoria})`,
+                talla: t.talla,
+                nombre: `${t.subcategoria} (${t.categoria}) talla ${talla}`,
                 precio: null,
                 stock: t.stock,
                 variantes: [],
@@ -1293,6 +1295,7 @@
                 producto_id: esTipo ? null : productoElegido.id,
                 producto_variante_id: variante ? variante.id : null,
                 subcategoria_id: esTipo ? productoElegido.id : null,
+                                talla: esTipo ? productoElegido.talla : null,
                 nombre: productoElegido.nombre,
                 cantidad,
                 precio_unit: precio,
@@ -1498,6 +1501,7 @@
                 producto_id: l.producto_id,
                 producto_variante_id: l.producto_variante_id,
                 subcategoria_id: l.subcategoria_id ?? null,
+                talla: l.talla ?? null,
                 cantidad: l.cantidad,
                 precio_unit: l.precio_unit,
                 descuento_tipo: l.descuento_tipo,

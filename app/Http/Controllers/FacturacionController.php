@@ -205,8 +205,8 @@ class FacturacionController extends Controller
         ]));
     }
 
-        /**
-     * Buscador de tipos (subcategorías) para Azur: devuelve cada tipo con su stock total.
+       /**
+     * Buscador de tipos (subcategorías) para Azur: una fila por tipo y talla con stock.
      * Busca por palabras en el nombre del tipo o de la categoría ("jeans mujer").
      */
     public function buscarTipos(Request $request)
@@ -217,10 +217,10 @@ class FacturacionController extends Controller
 
         $query = \Illuminate\Support\Facades\DB::connection('catalogo')->table('subcategorias as s')
             ->join('categorias as c', 'c.id', '=', 's.categoria_id')
-            ->leftJoin('productos as p', function ($j) {
-                $j->on('p.subcategoria_id', '=', 's.id')->where('p.activo', 1);
-            })
-            ->leftJoin('producto_variantes as v', 'v.producto_id', '=', 'p.id')
+            ->join('productos as p', 'p.subcategoria_id', '=', 's.id')
+            ->join('producto_variantes as v', 'v.producto_id', '=', 'p.id')
+            ->where('p.activo', 1)
+            ->where('v.stock', '>', 0)
             ->where('c.canal', $canal)
             ->where('c.activo', 1);
 
@@ -231,18 +231,35 @@ class FacturacionController extends Controller
             });
         }
 
-        $tipos = $query
-            ->groupBy('s.id', 's.nombre', 'c.nombre')
-            ->selectRaw('s.id as id, s.nombre as subcategoria, c.nombre as categoria, coalesce(sum(v.stock), 0) as stock')
+        $filas = $query
+            ->groupBy('s.id', 's.nombre', 'c.nombre', 'v.talla')
+            ->selectRaw('s.id as id, s.nombre as subcategoria, c.nombre as categoria, v.talla as talla, sum(v.stock) as stock')
             ->orderBy('c.nombre')
             ->orderBy('s.nombre')
-            ->limit(50)
+            ->limit(500)
             ->get();
 
-        return response()->json($tipos->map(fn($t) => [
+        // Orden de tallas: números de menor a mayor, luego S, M, L..., y al final "Única"
+        $letras = ['XS' => 1, 'S' => 2, 'M' => 3, 'L' => 4, 'XL' => 5, '2XL' => 6, '3XL' => 7, '4XL' => 8];
+        $orden = function ($fila) use ($letras) {
+            $talla = strtoupper(trim((string) $fila->talla));
+            if ($talla === '.') {
+                return 3000;
+            }
+            if (isset($letras[$talla])) {
+                return 1000 + $letras[$talla];
+            }
+            if (preg_match('/^\d/', $talla)) {
+                return (float) $talla + (str_contains($talla, '1/2') ? 0.5 : 0);
+            }
+            return 2000;
+        };
+
+        return response()->json($filas->groupBy('id')->flatMap(fn($grupo) => $grupo->sortBy($orden))->values()->map(fn($t) => [
             'id' => (int) $t->id,
             'subcategoria' => $t->subcategoria,
             'categoria' => $t->categoria,
+            'talla' => (string) $t->talla,
             'stock' => (int) $t->stock,
         ]));
     }
