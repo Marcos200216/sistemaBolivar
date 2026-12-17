@@ -14,6 +14,7 @@ use App\Http\Controllers\RutaController;
 use App\Http\Controllers\ReporteController;
 use App\Http\Controllers\AdministradorController;
 use App\Http\Controllers\TwilioController;
+use App\Http\Controllers\InventarioIngresoController;
 use App\Http\Controllers\AbonoController;
 use App\Http\Controllers\ComprobanteController;
 use App\Http\Controllers\TraspasoController;
@@ -115,6 +116,19 @@ Route::middleware('auth')->group(function () {
         Route::get('/inventario/tipos/{subcategoria}/tallas', [InventarioController::class, 'tallasDeTipo'])->whereNumber('subcategoria')->name('inventario.tipos.tallas');
         Route::post('/inventario/tipos/{subcategoria}/sumar', [InventarioController::class, 'sumarPorTipo'])->name('inventario.tipos.sumar');
         Route::put('/inventario/productos/{producto}', [InventarioController::class, 'update'])->name('inventario.productos.update');
+        Route::get('/inventario/conteo', [\App\Http\Controllers\InventarioConteoController::class, 'estado'])->name('inventario.conteo.estado');
+Route::post('/inventario/conteo/abrir', [\App\Http\Controllers\InventarioConteoController::class, 'abrir'])->name('inventario.conteo.abrir');
+Route::post('/inventario/conteo/lineas/{linea}', [\App\Http\Controllers\InventarioConteoController::class, 'contar'])->whereNumber('linea')->name('inventario.conteo.contar');
+Route::post('/inventario/conteo/finalizar', [\App\Http\Controllers\InventarioConteoController::class, 'finalizar'])->name('inventario.conteo.finalizar');
+Route::post('/inventario/conteo/cancelar', [\App\Http\Controllers\InventarioConteoController::class, 'cancelar'])->name('inventario.conteo.cancelar');
+                Route::get('/inventario/ingreso', [InventarioIngresoController::class, 'estado'])->name('inventario.ingreso.estado');
+        Route::post('/inventario/ingreso/abrir', [InventarioIngresoController::class, 'abrir'])->name('inventario.ingreso.abrir');
+        Route::post('/inventario/ingreso/sumar', [InventarioIngresoController::class, 'sumar'])->name('inventario.ingreso.sumar');
+        Route::delete('/inventario/ingreso/lineas/{linea}', [InventarioIngresoController::class, 'quitar'])->whereNumber('linea')->name('inventario.ingreso.quitar');
+        Route::post('/inventario/ingreso/finalizar', [InventarioIngresoController::class, 'finalizar'])->name('inventario.ingreso.finalizar');
+        Route::post('/inventario/ingreso/cancelar', [InventarioIngresoController::class, 'cancelar'])->name('inventario.ingreso.cancelar');
+                Route::get('/inventario/historial', [\App\Http\Controllers\InventarioHistorialController::class, 'lista'])->name('inventario.historial.lista');
+         Route::get('/inventario/historial/{corte}', [\App\Http\Controllers\InventarioHistorialController::class, 'detalle'])->where('corte', '[0-9]+|actual')->name('inventario.historial.detalle');
         Route::put('/inventario/productos/{producto}/activo', [InventarioController::class, 'alternarActivo'])->name('inventario.productos.activo');
         Route::delete('/inventario/productos/{producto}', [InventarioController::class, 'destroy'])->name('inventario.productos.destroy');
 

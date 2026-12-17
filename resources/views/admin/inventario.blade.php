@@ -4,6 +4,13 @@
 
 @push('estilos')
 <style>
+        .inv-acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .inv-acciones .ing-barra, .inv-acciones .con-barra, .inv-acciones .his-barra { margin: 0; }
+    .inv-acciones .ing-panel, .inv-acciones .con-panel { flex: 0 0 100%; margin: 0; }
+    .inv-acciones .btn { padding: 8px 14px; font-size: 14px; }
+    @media (max-width: 767px) {
+        .inv-acciones .ing-barra, .inv-acciones .con-barra, .inv-acciones .his-barra { flex: 1 1 100%; }
+    }
     .btn {
         border: none; border-radius: 8px; padding: 10px 16px; font-size: 14px;
         font-weight: 600; cursor: pointer; white-space: nowrap;
@@ -279,6 +286,13 @@
     <button type="button" id="btn-vista-tipos" class="btn btn-primario" onclick="cambiarVista('tipos')">Por tipo</button>
     <button type="button" id="btn-vista-articulos" class="btn btn-secundario" onclick="cambiarVista('articulos')">Por artículo</button>
 </div>
+@if ($esAzur && auth()->user()?->es_superadmin)
+<div class="inv-acciones">
+    @include('admin._ingreso_mercaderia')
+        @include('admin._conteo_fisico')
+            @include('admin._historial_inventario')
+            </div>
+@endif
 <div class="barra-filtros">
    <input type="text" id="buscador" placeholder="{{ $esAzur ? 'Buscar tipo (ej. jeans, camisetas)...' : 'Buscar por nombre o código...' }}">
 <select id="filtro-subcategoria" style="{{ $esAzur ? 'display:none;' : '' }}">
@@ -517,7 +531,10 @@
                     <td>${badgeStock(t.stock)}</td>
                     <td>
                                                 <button type="button" class="btn-tallas" onclick="event.stopPropagation(); alternarTallas(${t.id})">Tallas ▾</button>
-                        <button type="button" class="btn-sumar" onclick="event.stopPropagation(); sumarTipo(${t.id})">${iconoMas} Sumar</button>
+                                                @if (auth()->user()?->es_superadmin)
+                        <button type="button" class="btn-sumar" onclick="event.stopPropagation(); ingresoSumar(${t.id})">${iconoMas} Sumar</button>
+                        <button type="button" class="btn-sumar btn-contar" onclick="event.stopPropagation(); conteoContar(${t.id})">Contar</button>
+                        @endif
                     </td>
                 </tr>`;
             filas += `<tr id="tallas-fila-${t.id}" style="display:none;"><td colspan="5"><div class="caja-tallas" id="tallas-caja-${t.id}"></div></td></tr>`;
@@ -530,7 +547,10 @@
                         <div class="caja-tallas" id="tallas-movil-${t.id}" style="display:none;"></div>
                     </div>
                     ${badgeStock(t.stock)}
-                    <button type="button" class="btn-sumar" aria-label="Sumar cantidad" onclick="event.stopPropagation(); sumarTipo(${t.id})">${iconoMas}</button>
+                    @if (auth()->user()?->es_superadmin)
+                    <button type="button" class="btn-sumar" aria-label="Sumar cantidad" onclick="event.stopPropagation(); ingresoSumar(${t.id})">${iconoMas}</button>
+                    <button type="button" class="btn-sumar btn-contar" aria-label="Contar" onclick="event.stopPropagation(); conteoContar(${t.id})">Contar</button>
+                    @endif
                 </div>`;
         });
 
