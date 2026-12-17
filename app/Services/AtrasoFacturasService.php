@@ -85,7 +85,7 @@ class AtrasoFacturasService
         $saldos = [$cliente->id => $this->centimos($operacion->saldo_final)];
         $pendientes = $this->pendientes($facturas, $operacion->id, $saldos);
                 $porFactura = $canal === 'mayorista'
-            ? $this->ultimosAbonosPorFactura($facturas->pluck('id')->all(), $operacion->id)
+            ? $this->abonosPorFactura($facturas->pluck('id')->all(), $operacion->id)
             : null;
 
         $filas = [];
@@ -97,7 +97,7 @@ class AtrasoFacturasService
             }
 
             $plazo = $this->plazoDe($f, $canal);
-                       $vence = $this->venceDe($fecha, $plazo, $porFactura !== null ? ($porFactura[$f->id] ?? null) : $ultimo);
+                  $vence = $porFactura !== null ? $this->venceConAbonos($fecha, $plazo, $porFactura[$f->id] ?? []) : $this->venceDe($fecha, $plazo, $ultimo);
 
             if ($referencia->lte($vence)) {
                 continue; // todavía no vence
@@ -146,7 +146,7 @@ class AtrasoFacturasService
                 $pendientes = $this->pendientes($facturas, null, $saldos);
                 $ultimos = $this->ultimosAbonos($ids);
                                 $porFactura = $canal === 'mayorista'
-                    ? $this->ultimosAbonosPorFactura($facturas->pluck('id')->all())
+                    ? $this->abonosPorFactura($facturas->pluck('id')->all())
                     : null;
 
                 foreach ($facturas as $f) {
@@ -155,7 +155,7 @@ class AtrasoFacturasService
                         continue;
                     }
 
-                                      $vence = $this->venceDe($fecha, $this->plazoDe($f, $canal), $porFactura !== null ? ($porFactura[$f->id] ?? null) : ($ultimos[$f->cliente_id] ?? null));
+                                 $vence = $porFactura !== null ? $this->venceConAbonos($fecha, $this->plazoDe($f, $canal), $porFactura[$f->id] ?? []) : $this->venceDe($fecha, $this->plazoDe($f, $canal), $ultimos[$f->cliente_id] ?? null);
                     if (!$hoy->gt($vence)) {
                         continue;
                     }
@@ -191,19 +191,48 @@ class AtrasoFacturasService
             ->pluck('ultimo', 'cliente_id');
     }
 
-        /** factura_id => fecha del último abono real aplicado a esa factura (para Guana). */
-    private function ultimosAbonosPorFactura(array $facturaIds, ?int $hastaOperacion = null): Collection
+       /** factura_id => lista ordenada de fechas de los abonos reales de esa factura (para Guana). */
+    private function abonosPorFactura(array $facturaIds, ?int $hastaOperacion = null): array
     {
         if (empty($facturaIds)) {
-            return collect();
+            return [];
         }
 
-        return Abono::whereIn('factura_id', $facturaIds)
+        $filas = Abono::whereIn('factura_id', $facturaIds)
             ->when($hastaOperacion, fn ($q) => $q->where(fn ($w) => $w->whereNull('operacion_id')->orWhere('operacion_id', '<=', $hastaOperacion)))
             ->where(fn ($w) => $w->where('monto_abono', '<>', 0)->orWhere('efectivo', '<>', 0)->orWhere('sinpe', '<>', 0))
-            ->selectRaw('factura_id, MAX(CASE WHEN operacion_id IS NULL THEN fecha ELSE created_at END) as ultimo')
-            ->groupBy('factura_id')
-            ->pluck('ultimo', 'factura_id');
+            ->selectRaw('factura_id, CASE WHEN operacion_id IS NULL THEN fecha ELSE created_at END as f')
+            ->get();
+
+        $out = [];
+        foreach ($filas as $a) {
+            if ($a->f) {
+                $out[$a->factura_id][] = Carbon::parse($a->f)->startOfDay();
+            }
+        }
+        foreach ($out as &$lista) {
+            usort($lista, fn ($x, $y) => $x->timestamp <=> $y->timestamp);
+        }
+        unset($lista);
+
+        return $out;
+    }
+
+    /**
+     * Guana: el abono reinicia el plazo SOLO si llegó antes (o el mismo día) del vencimiento
+     * vigente. Un abono a una factura ya vencida no limpia el atraso.
+     */
+    private function venceConAbonos(Carbon $fecha, int $plazo, array $abonos): Carbon
+    {
+        $desde = $fecha->copy();
+
+        foreach ($abonos as $dia) {
+            if ($dia->lte($desde->copy()->addDays($plazo)) && $dia->gt($desde)) {
+                $desde = $dia->copy();
+            }
+        }
+
+        return $desde->addDays($plazo);
     }
 
     /** Facturas nuevas, y migradas que tengan saldo_migrado > 0. */
