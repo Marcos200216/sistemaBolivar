@@ -258,6 +258,10 @@
     }
     .tarjeta-tipo .detalle { font-size: 11.5px; color: var(--texto-tenue); }
     .tarjeta-tipo .btn-sumar { width: 38px; height: 38px; padding: 0; }
+        .btn-tallas { background: none; border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; margin-right: 6px; color: var(--texto); }
+    .link-tallas { color: #2F6BD8; text-decoration: none; font-weight: 600; }
+    .caja-tallas { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0; }
+    .chip-talla { background: #F1F4F9; border: 1px solid var(--borde); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; }
     .total-tipos { padding: 10px 4px; text-align: right; font-size: 14px; font-weight: 700; }
 </style>
 @endpush
@@ -512,16 +516,18 @@
                     <td>${t.articulos}</td>
                     <td>${badgeStock(t.stock)}</td>
                     <td>
+                                                <button type="button" class="btn-tallas" onclick="event.stopPropagation(); alternarTallas(${t.id})">Tallas ▾</button>
                         <button type="button" class="btn-sumar" onclick="event.stopPropagation(); sumarTipo(${t.id})">${iconoMas} Sumar</button>
                     </td>
                 </tr>`;
-
+            filas += `<tr id="tallas-fila-${t.id}" style="display:none;"><td colspan="5"><div class="caja-tallas" id="tallas-caja-${t.id}"></div></td></tr>`;
             if (nuevaCat) tarjetas += `<div class="grupo-tipos">${t.categoria}</div>`;
             tarjetas += `
                 <div class="tarjeta-tipo" onclick="verArticulosDeTipo(${t.id})">
                     <div class="info">
                         <div class="nombre">${t.subcategoria}</div>
-                        <div class="detalle">${t.articulos} artículos</div>
+                                               <div class="detalle">${t.articulos} artículos · <a href="#" class="link-tallas" onclick="event.stopPropagation(); event.preventDefault(); alternarTallas(${t.id})">Tallas ▾</a></div>
+                        <div class="caja-tallas" id="tallas-movil-${t.id}" style="display:none;"></div>
                     </div>
                     ${badgeStock(t.stock)}
                     <button type="button" class="btn-sumar" aria-label="Sumar cantidad" onclick="event.stopPropagation(); sumarTipo(${t.id})">${iconoMas}</button>
@@ -589,6 +595,36 @@
 
         await cargarTipos();
         Swal.fire({ icon: 'success', title: 'Cantidad sumada', text: `Nuevo stock: ${resultado.value.stock}`, timer: 2000, showConfirmButton: false });
+    }
+
+        async function alternarTallas(subcategoriaId) {
+        const fila = document.getElementById(`tallas-fila-${subcategoriaId}`);
+        const caja = document.getElementById(`tallas-caja-${subcategoriaId}`);
+        const movil = document.getElementById(`tallas-movil-${subcategoriaId}`);
+        const abierto = (fila && fila.style.display !== 'none') || (movil && movil.style.display !== 'none');
+
+        if (abierto) {
+            if (fila) fila.style.display = 'none';
+            if (movil) movil.style.display = 'none';
+            return;
+        }
+
+        const url = `{{ route('inventario.tipos.tallas', ['subcategoria' => '__ID__']) }}`.replace('__ID__', subcategoriaId);
+        let html = '';
+        try {
+            const resp = await fetch(url, { headers: { 'Accept': 'application/json' } });
+            const tallas = await resp.json();
+            html = tallas.length
+                ? tallas.map(x => `<span class="chip-talla"><b>${x.talla === '.' ? 'Única' : x.talla}</b> · ${x.stock}</span>`).join('')
+                : 'Sin artículos activos.';
+        } catch (e) {
+            html = 'No se pudieron cargar las tallas.';
+        }
+
+        if (caja) caja.innerHTML = html;
+        if (movil) movil.innerHTML = html;
+        if (fila) fila.style.display = '';
+        if (movil) movil.style.display = '';
     }
 
     // Al tocar un tipo, se pasa a "Por artículo" filtrado por ese tipo

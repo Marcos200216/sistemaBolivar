@@ -87,6 +87,44 @@ class InventarioController extends Controller
     }
 
         /**
+     * Tallas de un tipo (subcategoría) con su stock, solo artículos activos.
+     * Orden: números de menor a mayor, luego S, M, L..., y al final "Única".
+     */
+    public function tallasDeTipo(int $subcategoria)
+    {
+        $filas = \Illuminate\Support\Facades\DB::connection('catalogo')->table('producto_variantes as v')
+            ->join('productos as p', 'p.id', '=', 'v.producto_id')
+            ->join('subcategorias as s', 's.id', '=', 'p.subcategoria_id')
+            ->join('categorias as c', 'c.id', '=', 's.categoria_id')
+            ->where('p.subcategoria_id', $subcategoria)
+            ->where('p.activo', 1)
+            ->where('c.canal', $this->canalActual())
+            ->groupBy('v.talla')
+            ->selectRaw('v.talla as talla, sum(v.stock) as stock')
+            ->get();
+
+        $letras = ['XS' => 1, 'S' => 2, 'M' => 3, 'L' => 4, 'XL' => 5, '2XL' => 6, '3XL' => 7, '4XL' => 8];
+        $orden = function ($fila) use ($letras) {
+            $talla = strtoupper(trim((string) $fila->talla));
+            if ($talla === '.') {
+                return 3000;
+            }
+            if (isset($letras[$talla])) {
+                return 1000 + $letras[$talla];
+            }
+            if (preg_match('/^\d/', $talla)) {
+                return (float) $talla + (str_contains($talla, '1/2') ? 0.5 : 0);
+            }
+            return 2000;
+        };
+
+        return response()->json($filas->sortBy($orden)->values()->map(fn($f) => [
+            'talla' => (string) $f->talla,
+            'stock' => (int) $f->stock,
+        ]));
+    }
+
+        /**
      * Suma cantidad a un tipo (subcategoría), solo en Azur.
      * La cantidad se agrega a la variante del tipo con MÁS stock,
      * igual que las ventas descuentan de esa misma variante.
