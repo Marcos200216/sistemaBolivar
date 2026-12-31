@@ -110,7 +110,7 @@ class AtrasoFacturasService
                 'vence' => $vence->format('d/m/Y'),
                 'plazo' => $plazo,
                 'pendiente' => round($pendiente / 100, 2),
-                'dias' => (int) $vence->diffInDays($referencia),
+                'dias' => (int) $vence->diffInDays($referencia) + ($porFactura === null ? $plazo : 0),
             ];
         }
 
@@ -160,6 +160,7 @@ class AtrasoFacturasService
                         continue;
                     }
 
+                    if ($porFactura === null) { $vence = $vence->copy()->subDays($this->plazoDe($f, $canal)); }
                     if (!$res->has($f->cliente_id) || $vence->lt($res->get($f->cliente_id))) {
                         $res->put($f->cliente_id, $vence);
                     }
