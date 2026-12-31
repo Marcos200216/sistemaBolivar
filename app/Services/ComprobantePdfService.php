@@ -134,7 +134,7 @@ class ComprobantePdfService
         $idsMigradasMovidas = Abono::where('operacion_id', $operacion->id)->whereNotNull('factura_id')->pluck('factura_id')
                     ->merge(Devolucion::where('operacion_id', $operacion->id)->pluck('factura_id'))
             ->merge(Descuento::where('operacion_id', $operacion->id)->whereNotNull('factura_id')->pluck('factura_id'))
-            ->unique()->values();
+            ->merge($atrasoPorFactura->keys())->unique()->values();
 
         $facturas = Factura::query()
             ->where('cliente_id', $cliente->id)
